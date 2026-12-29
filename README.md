@@ -25,6 +25,10 @@ What an agent may actually call is decided by the [policy](#policy).
 | `talos_logs` | Service and container logs (like `talosctl logs`) |
 | `talos_dmesg` | Kernel log (like `talosctl dmesg`) |
 | `talos_version` | Talos version (like `talosctl version`) |
+| `talos_du` | Disk usage of a path (like `talosctl usage`) |
+| `talos_ls` | Directory listing (like `talosctl list`) |
+| `talos_statfs` | Filesystem size, usage and inodes of a path (like `df`) |
+| `talos_read` | File contents, requires `os:admin` (like `talosctl read`) |
 | `factory_info` | Image Factory edition (standard or enterprise) and version |
 | `factory_versions` | Talos versions available in Image Factory |
 | `factory_extensions` | System extensions and overlays for a Talos version |

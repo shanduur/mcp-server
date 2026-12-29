@@ -226,6 +226,10 @@ func Register(server *mcp.Server, routes Backends) {
 	tools.Add(server, talosLogs(b))
 	tools.Add(server, talosDmesg(b))
 	tools.Add(server, talosVersion(b))
+	tools.Add(server, talosDu(b))
+	tools.Add(server, talosLs(b))
+	tools.Add(server, talosStatfs(b))
+	tools.Add(server, talosRead(b))
 }
 
 // readStream drains a Talos data stream into a string.
@@ -266,4 +270,38 @@ func containerNamespace(namespace string) (string, common.ContainerDriver) {
 	}
 
 	return namespace, common.ContainerDriver_CONTAINERD
+}
+
+// bounds restricts an optional integer property to a range and sets its default, applied by the SDK.
+func bounds(p *jsonschema.Schema, def, lowest, highest int) {
+	p.Default = json.RawMessage(strconv.Itoa(def))
+	p.Minimum = new(float64(lowest))
+	p.Maximum = new(float64(highest))
+}
+
+// maxEntries limits the output of tools returning lists of unknown length.
+const maxEntries = 1000
+
+var truncated = fmt.Sprintf("... truncated at %d entries\n", maxEntries)
+
+// readEntries drains a stream, rendering up to maxEntries of its messages.
+func readEntries[T any](recv func() (T, error), render func(T) string) (string, error) {
+	var sb strings.Builder
+
+	for n := 0; ; n++ {
+		msg, err := recv()
+		if errors.Is(err, io.EOF) {
+			return sb.String(), nil
+		}
+
+		if err != nil {
+			return sb.String(), err
+		}
+
+		if n == maxEntries {
+			return sb.String() + truncated, nil
+		}
+
+		sb.WriteString(render(msg))
+	}
 }

@@ -18,6 +18,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -366,12 +367,14 @@ func TestE2E(t *testing.T) {
 		// the policy only allows direct Talos access
 		direct := startServer(t, []string{"TALOSCONFIG=" + path}, policyArgs(t, `
 rules:
-  - tools: [talos_dmesg, talos_get, talos_logs, talos_version]
+  - tools: ["talos_*"]
     when: "!has(args.cluster)"
     action: allow
 `)...)
 
-		if tools := direct.tools(t); !slices.Equal(tools, []string{"talos_dmesg", "talos_get", "talos_logs", "talos_version"}) {
+		if tools := direct.tools(t); !slices.Equal(tools, []string{
+			"talos_dmesg", "talos_du", "talos_get", "talos_logs", "talos_ls", "talos_read", "talos_statfs", "talos_version",
+		}) {
 			t.Fatalf("unexpected tools: %v", tools)
 		}
 
@@ -465,6 +468,33 @@ func testTalosTools(t *testing.T, s *server, target map[string]any, talosVersion
 
 	if out := s.mustCall(t, "talos_dmesg", with(map[string]any{"tail_lines": 10})); !slices.ContainsFunc(strings.Split(out, "\n")[1:], func(l string) bool { return l != "" }) {
 		t.Fatalf("talos_dmesg returned no lines: %s", out)
+	}
+
+	if out := s.mustCall(t, "talos_du", with(map[string]any{"path": "/var/log", "depth": 0})); !regexp.MustCompile(`\n[1-9]\d* /var/log\n$`).MatchString(out) {
+		t.Fatalf("talos_du /var/log: %s", out)
+	}
+
+	// protojson leaves out zero values
+	if out := s.mustCall(t, "talos_statfs", with(map[string]any{"path": "/var"})); !strings.Contains(out, `"size":`) {
+		t.Fatalf("talos_statfs /var: %s", out)
+	}
+
+	if out := s.mustCall(t, "talos_read", with(map[string]any{"path": "/etc/os-release"})); !strings.Contains(out, "ID=talos") {
+		t.Fatalf("talos_read /etc/os-release: %s", out)
+	}
+
+	// the kubelet links container logs as <pod>_<namespace>_<container>-<ID>.log
+	containers := s.mustCall(t, "talos_ls", with(map[string]any{"path": "/var/log/containers"}))
+
+	apiserver := regexp.MustCompile(`/(kube-apiserver-[^_/\s]+)_kube-system_kube-apiserver-`).FindStringSubmatch(containers)
+	if apiserver == nil {
+		t.Fatalf("talos_ls does not list kube-apiserver logs: %s", containers)
+	}
+
+	if out := s.mustCall(t, "talos_logs", with(map[string]any{
+		"namespace": "cri", "service": "kube-system/" + apiserver[1] + ":kube-apiserver", "tail_lines": 10,
+	})); len(strings.Split(out, "\n")) < 3 {
+		t.Fatalf("talos_logs returned no kube-apiserver logs: %s", out)
 	}
 }
 

@@ -98,6 +98,10 @@ func TestUnreachableNode(t *testing.T) {
 		{tool: "talos_get", args: map[string]any{"nodes": nodes, "type": "members"}},
 		{tool: "talos_logs", args: map[string]any{"nodes": nodes, "service": "kubelet"}},
 		{tool: "talos_dmesg", args: map[string]any{"nodes": nodes}},
+		{tool: "talos_du", args: map[string]any{"nodes": nodes, "path": "/"}},
+		{tool: "talos_ls", args: map[string]any{"nodes": nodes, "path": "/"}},
+		{tool: "talos_statfs", args: map[string]any{"nodes": nodes, "path": "/"}},
+		{tool: "talos_read", args: map[string]any{"nodes": nodes, "path": "/etc/os-release"}},
 	} {
 		t.Run(tc.tool, func(t *testing.T) {
 			out, isErr := call(t, cs, tc.tool, tc.args)
@@ -157,6 +161,7 @@ func fakeNode(t *testing.T) *talosclient.Client {
 
 	server := grpc.NewServer()
 	machine.RegisterMachineServiceServer(server, fakeMachine{})
+	machine.RegisterStorageServiceServer(server, fakeStorage{})
 
 	ts := httptest.NewUnstartedServer(server)
 	ts.EnableHTTP2 = true
@@ -190,6 +195,22 @@ func TestTools(t *testing.T) {
 		{tool: "talos_logs", args: map[string]any{"service": "kubelet"}, want: `system CONTAINERD kubelet 200`},
 		{tool: "talos_logs", args: map[string]any{"service": "kube-system/pod:app", "namespace": "cri", "tail_lines": 5}, want: `k8s.io CRI kube-system/pod:app 5`},
 		{tool: "talos_logs", args: map[string]any{"service": "app", "namespace": "taloscontainers"}, want: `taloscontainers CONTAINERD app 200`},
+		{tool: "talos_du", args: map[string]any{"path": "/var"}, want: `2 /var false
+`},
+		{tool: "talos_du", args: map[string]any{"path": "/var", "depth": 0, "all": true}, want: `1 /var true
+`},
+		{tool: "talos_ls", args: map[string]any{"path": "/var"}, want: `-rw-r--r-- 0:0 1 1970-01-01T00:00:00Z /var false 1
+`},
+		{tool: "talos_ls", args: map[string]any{"path": "/var", "depth": 3}, want: `/var true 3
+`},
+		{tool: "talos_ls", args: map[string]any{"path": "/many"}, want: `... truncated at 1000 entries
+`},
+		{tool: "talos_statfs", args: map[string]any{"path": "/var"}, want: `"size":"4"`},
+		{tool: "talos_read", args: map[string]any{"path": "/etc/os-release"}, want: `contents of /etc/os-release`},
+		{tool: "talos_read", args: map[string]any{"path": "/etc/os-release", "max_bytes": 8}, want: `contents
+... truncated at 8 bytes
+`},
+		{tool: "talos_read", args: map[string]any{"path": "/bin/\x00"}, want: `error: not a text file`},
 	} {
 		t.Run(tc.tool+"/"+tc.want, func(t *testing.T) {
 			t.Parallel()
@@ -208,4 +229,39 @@ func TestTools(t *testing.T) {
 
 func (fakeMachine) Logs(req *machine.LogsRequest, stream grpc.ServerStreamingServer[common.Data]) error {
 	return stream.Send(&common.Data{Bytes: fmt.Appendf(nil, "%s %s %s %d", req.GetNamespace(), req.GetDriver(), req.GetId(), req.GetTailLines())})
+}
+
+// DiskUsage returns the recursion depth as the size.
+func (fakeMachine) DiskUsage(req *machine.DiskUsageRequest, stream grpc.ServerStreamingServer[machine.DiskUsageInfo]) error {
+	return stream.Send(&machine.DiskUsageInfo{Name: fmt.Sprintf("%s %v", req.GetPaths()[0], req.GetAll()), Size: int64(req.GetRecursionDepth())})
+}
+
+func (fakeMachine) List(req *machine.ListRequest, stream grpc.ServerStreamingServer[machine.FileInfo]) error {
+	count := 1
+	if req.GetRoot() == "/many" {
+		count = 1001
+	}
+
+	for range count {
+		if err := stream.Send(&machine.FileInfo{
+			Name: fmt.Sprintf("%s %v %d", req.GetRoot(), req.GetRecurse(), req.GetRecursionDepth()), Mode: 0o644, Size: 1,
+		}); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+type fakeStorage struct {
+	machine.UnimplementedStorageServiceServer
+}
+
+// Statfs returns the length of the path as the size.
+func (fakeStorage) Statfs(_ context.Context, req *machine.StorageServiceStatfsRequest) (*machine.StorageServiceStatfsResponse, error) {
+	return &machine.StorageServiceStatfsResponse{Size: uint64(len(req.GetPath()))}, nil
+}
+
+func (fakeMachine) Read(req *machine.ReadRequest, stream grpc.ServerStreamingServer[common.Data]) error {
+	return stream.Send(&common.Data{Bytes: []byte("contents of " + req.GetPath())})
 }
