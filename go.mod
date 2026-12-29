@@ -6,6 +6,7 @@ require (
 	cel.dev/cel-go v0.33.5
 	github.com/cosi-project/runtime v1.17.1
 	github.com/google/jsonschema-go v0.4.4
+	github.com/gopacket/gopacket v1.8.1
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/siderolabs/image-factory v1.9.0
 	github.com/siderolabs/omni/client v1.15.2

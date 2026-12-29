@@ -374,7 +374,7 @@ rules:
 
 		if tools := direct.tools(t); !slices.Equal(tools, []string{
 			"talos_containers", "talos_dmesg", "talos_du", "talos_etcd", "talos_events", "talos_get", "talos_health", "talos_images", "talos_logs",
-			"talos_ls", "talos_netstat", "talos_processes", "talos_read", "talos_services", "talos_statfs", "talos_stats", "talos_version",
+			"talos_ls", "talos_netstat", "talos_pcap", "talos_processes", "talos_read", "talos_services", "talos_statfs", "talos_stats", "talos_version",
 		}) {
 			t.Fatalf("unexpected tools: %v", tools)
 		}
@@ -418,8 +418,12 @@ rules:
 	t.Run("default-policy", func(t *testing.T) {
 		def := startServer(t, nil)
 
-		if slices.Contains(def.tools(t), "omni_kubeconfig") {
-			t.Fatal("omni_kubeconfig must be hidden by the default policy")
+		visible := def.tools(t)
+
+		for _, tool := range []string{"omni_kubeconfig", "talos_pcap"} {
+			if slices.Contains(visible, tool) {
+				t.Fatalf("%s must be hidden by the default policy", tool)
+			}
 		}
 
 		def.mustCall(t, "omni_get", map[string]any{"type": "cluster", "id": clusterName})
@@ -573,6 +577,25 @@ func testTalosTools(t *testing.T, s *server, target map[string]any, talosVersion
 				"namespace": "cri",
 			},
 			want: `(?m)^[1-9]\d* [1-9]\d* kube-system/kube-apiserver-`,
+		},
+		// control plane components talk to each other over the loopback interface
+		{
+			tool: "talos_pcap",
+			args: map[string]any{
+				"interface":   "lo",
+				"max_packets": 10,
+			},
+			want: `(?m)^\S+Z len=[1-9]\d* \S+->\S+ ports \d+->\d+ flags=[A-Z,]+ Ethernet/IPv[46]/TCP`,
+		},
+		// the filter drops every packet
+		{
+			tool: "talos_pcap",
+			args: map[string]any{
+				"interface":        "lo",
+				"duration_seconds": 1,
+				"bpf_filter":       "{ 0x6, 0, 0, 0x00000000 },",
+			},
+			want: `\nno packets captured\n$`,
 		},
 		// both routes go through Omni, which does not grant the os:admin role
 		{

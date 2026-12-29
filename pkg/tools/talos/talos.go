@@ -238,6 +238,7 @@ func Register(server *mcp.Server, routes Backends) {
 	tools.Add(server, talosImages(b))
 	tools.Add(server, talosStatfs(b))
 	tools.Add(server, talosRead(b))
+	tools.Add(server, talosPcap(b))
 }
 
 // readStream drains a Talos data stream into a string.

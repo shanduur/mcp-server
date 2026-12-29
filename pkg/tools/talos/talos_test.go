@@ -5,17 +5,22 @@
 package talos_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"encoding/base32"
 	"encoding/binary"
 	"fmt"
 	"maps"
+	"net"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/gopacket/gopacket"
+	"github.com/gopacket/gopacket/layers"
+	"github.com/gopacket/gopacket/pcapgo"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/siderolabs/talos/pkg/machinery/api/cluster"
 	"github.com/siderolabs/talos/pkg/machinery/api/common"
@@ -118,6 +123,7 @@ func TestUnreachableNode(t *testing.T) {
 		{tool: "talos_images", args: map[string]any{"nodes": nodes}},
 		{tool: "talos_statfs", args: map[string]any{"nodes": nodes, "path": "/"}},
 		{tool: "talos_read", args: map[string]any{"nodes": nodes, "path": "/etc/os-release"}},
+		{tool: "talos_pcap", args: map[string]any{"nodes": nodes, "interface": "eth0"}},
 	} {
 		t.Run(tc.tool, func(t *testing.T) {
 			out, isErr := call(t, cs, tc.tool, tc.args)
@@ -263,6 +269,11 @@ error: `},
 ... truncated at 8 bytes
 `},
 		{tool: "talos_read", args: map[string]any{"path": "/bin/\x00"}, want: `error: not a text file`},
+		{tool: "talos_pcap", args: map[string]any{"interface": "eth0", "duration_seconds": 1}, want: `len=60 10.0.0.1->10.0.0.2 ports 1234->443 flags=SYN Ethernet/IPv4/TCP
+`},
+		{tool: "talos_pcap", args: map[string]any{"interface": "api", "duration_seconds": 1}, want: `no packets captured
+`},
+		{tool: "talos_pcap", args: map[string]any{"interface": "api", "max_packets": 1, "bpf_filter": "{ 0x6, 0, 0, 0x00040000 },\n"}, want: `ports 1234->50000 flags=SYN`},
 	} {
 		t.Run(tc.tool+"/"+tc.want, func(t *testing.T) {
 			t.Parallel()
@@ -446,4 +457,52 @@ func (fakeStorage) Statfs(_ context.Context, req *machine.StorageServiceStatfsRe
 
 func (fakeMachine) Read(req *machine.ReadRequest, stream grpc.ServerStreamingServer[common.Data]) error {
 	return stream.Send(&common.Data{Bytes: []byte("contents of " + req.GetPath())})
+}
+
+// PacketCapture sends one TCP packet, to the Talos API port for the interface "api", and keeps capturing.
+func (fakeMachine) PacketCapture(req *machine.PacketCaptureRequest, stream grpc.ServerStreamingServer[common.Data]) error {
+	port := layers.TCPPort(443)
+	if req.GetInterface() == "api" {
+		port = 50000
+	}
+
+	packet := gopacket.NewSerializeBuffer()
+
+	if err := gopacket.SerializeLayers(packet, gopacket.SerializeOptions{FixLengths: true},
+		&layers.Ethernet{SrcMAC: make([]byte, 6), DstMAC: make([]byte, 6), EthernetType: layers.EthernetTypeIPv4},
+		&layers.IPv4{Version: 4, Protocol: layers.IPProtocolTCP, SrcIP: net.IPv4(10, 0, 0, 1), DstIP: net.IPv4(10, 0, 0, 2)},
+		&layers.TCP{SrcPort: 1234, DstPort: port, SYN: true},
+	); err != nil {
+		return err
+	}
+
+	var buf bytes.Buffer
+
+	w := pcapgo.NewWriter(&buf)
+
+	if err := w.WriteFileHeader(1500, layers.LinkTypeEthernet); err != nil {
+		return err
+	}
+
+	data := packet.Bytes()
+
+	if err := w.WritePacket(gopacket.CaptureInfo{CaptureLength: len(data), Length: len(data)}, data); err != nil {
+		return err
+	}
+
+	if err := stream.Send(&common.Data{Bytes: buf.Bytes()}); err != nil {
+		return err
+	}
+
+	<-stream.Context().Done()
+
+	return stream.Context().Err()
+}
+
+func TestInvalidBPF(t *testing.T) {
+	out, isErr := call(t, connect(t, talos.Backends{Direct: fakeNode(t)}), "talos_pcap",
+		map[string]any{"nodes": []string{"a"}, "interface": "eth0", "bpf_filter": "tcp port 80"})
+	if !isErr || !strings.Contains(out, "invalid BPF instruction") {
+		t.Errorf("BPF expression accepted: %q", out)
+	}
 }

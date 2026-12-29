@@ -38,6 +38,7 @@ What an agent may actually call is decided by the [policy](#policy).
 | `talos_images` | Container images stored on the node (like `talosctl image list`) |
 | `talos_statfs` | Filesystem size, usage and inodes of a path (like `df`) |
 | `talos_read` | File contents, requires `os:admin` (like `talosctl read`) |
+| `talos_pcap` | Summary of captured packets, requires `os:operator` (like `talosctl pcap`) |
 | `factory_info` | Image Factory edition (standard or enterprise) and version |
 | `factory_versions` | Talos versions available in Image Factory |
 | `factory_extensions` | System extensions and overlays for a Talos version |
