@@ -112,7 +112,6 @@ func (b backends) client(ctx context.Context, cluster string) (*talosclient.Clie
 		return nil, nil, err
 	}
 
-	// ponytail: new gRPC connection per call, cache per cluster if latency matters
 	c, err := talosclient.New(ctx,
 		talosclient.WithConfig(cfg),
 		talosclient.WithServiceAccount(b.omni.key),
@@ -226,8 +225,17 @@ func Register(server *mcp.Server, routes Backends) {
 	tools.Add(server, talosLogs(b))
 	tools.Add(server, talosDmesg(b))
 	tools.Add(server, talosVersion(b))
+	tools.Add(server, talosContainers(b))
+	tools.Add(server, talosServices(b))
+	tools.Add(server, talosEtcd(b))
+	tools.Add(server, talosHealth(b))
+	tools.Add(server, talosEvents(b))
+	tools.Add(server, talosProcesses(b))
+	tools.Add(server, talosNetstat(b))
 	tools.Add(server, talosDu(b))
 	tools.Add(server, talosLs(b))
+	tools.Add(server, talosStats(b))
+	tools.Add(server, talosImages(b))
 	tools.Add(server, talosStatfs(b))
 	tools.Add(server, talosRead(b))
 }
@@ -277,6 +285,11 @@ func bounds(p *jsonschema.Schema, def, lowest, highest int) {
 	p.Default = json.RawMessage(strconv.Itoa(def))
 	p.Minimum = new(float64(lowest))
 	p.Maximum = new(float64(highest))
+}
+
+// singleNode allows only one target node per call.
+func singleNode(props map[string]*jsonschema.Schema) {
+	props["nodes"].MaxItems = new(1)
 }
 
 // maxEntries limits the output of tools returning lists of unknown length.

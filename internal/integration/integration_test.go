@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"os"
@@ -298,7 +299,6 @@ func TestE2E(t *testing.T) {
 		t.FailNow()
 	}
 
-	// ponytail: single-node control plane, enough to exercise every tool; scale when tools need it
 	tmpl := s.clusterTemplate(t, talosVersion, machines[0])
 
 	t.Run("template-dry-run", func(t *testing.T) {
@@ -373,7 +373,8 @@ rules:
 `)...)
 
 		if tools := direct.tools(t); !slices.Equal(tools, []string{
-			"talos_dmesg", "talos_du", "talos_get", "talos_logs", "talos_ls", "talos_read", "talos_statfs", "talos_version",
+			"talos_containers", "talos_dmesg", "talos_du", "talos_etcd", "talos_events", "talos_get", "talos_health", "talos_images", "talos_logs",
+			"talos_ls", "talos_netstat", "talos_processes", "talos_read", "talos_services", "talos_statfs", "talos_stats", "talos_version",
 		}) {
 			t.Fatalf("unexpected tools: %v", tools)
 		}
@@ -437,64 +438,188 @@ rules:
 
 func testTalosTools(t *testing.T, s *server, target map[string]any, talosVersion string) {
 	with := func(extra map[string]any) map[string]any {
-		args := map[string]any{}
-
-		for k, v := range target {
-			args[k] = v
-		}
-
-		for k, v := range extra {
-			args[k] = v
-		}
+		args := maps.Clone(target)
+		maps.Copy(args, extra)
 
 		return args
 	}
 
-	if out := s.mustCall(t, "talos_version", target); !strings.Contains(out, talosVersion) {
-		t.Fatalf("talos_version does not report %s: %s", talosVersion, out)
+	check := func(t *testing.T, tool string, extra map[string]any, want string) string {
+		t.Helper()
+
+		out := s.mustCall(t, tool, with(extra))
+
+		// errors of a node are part of the output
+		if strings.Contains(out, "\nerror: ") || !regexp.MustCompile(want).MatchString(out) {
+			t.Fatalf("%s %v failed or does not match %q: %s", tool, extra, want, out)
+		}
+
+		return out
 	}
 
-	if out := s.mustCall(t, "talos_get", with(map[string]any{"type": "members"})); !strings.Contains(out, "Members.cluster.talos.dev") {
-		t.Fatalf("talos_get members: %s", out)
+	// a line after the one naming the node
+	const anyLine = `\n.+`
+
+	for _, tc := range []struct {
+		args map[string]any
+		tool string
+		want string
+	}{
+		{
+			tool: "talos_version",
+			want: regexp.QuoteMeta(talosVersion),
+		},
+		{
+			tool: "talos_get",
+			args: map[string]any{
+				"type": "members",
+			},
+			want: `Members\.cluster\.talos\.dev`,
+		},
+		{
+			tool: "talos_get",
+			args: map[string]any{
+				"type": "service",
+				"id":   "etcd",
+			},
+			want: `running: true`,
+		},
+		{
+			tool: "talos_logs",
+			args: map[string]any{
+				"service":    "etcd",
+				"tail_lines": 10,
+			},
+			want: anyLine,
+		},
+		{
+			tool: "talos_dmesg",
+			args: map[string]any{
+				"tail_lines": 10,
+			},
+			want: anyLine,
+		},
+		{
+			tool: "talos_du",
+			args: map[string]any{
+				"path":  "/var/log",
+				"depth": 0,
+			},
+			want: `\n[1-9]\d* /var/log\n$`,
+		},
+		// protojson leaves out zero values
+		{
+			tool: "talos_statfs",
+			args: map[string]any{
+				"path": "/var",
+			},
+			want: `"size":`,
+		},
+		{
+			tool: "talos_read",
+			args: map[string]any{
+				"path": "/etc/os-release",
+			},
+			want: `ID=talos`,
+		},
+		{
+			tool: "talos_containers",
+			want: `"id":"apid"`,
+		},
+		{
+			tool: "talos_services",
+			want: `"id":"etcd"`,
+		},
+		{
+			tool: "talos_etcd",
+			want: `"dbSize":"[1-9]`,
+		},
+		{
+			tool: "talos_etcd",
+			args: map[string]any{
+				"query": "members",
+			},
+			want: `"hostname":"[^"]`,
+		},
+		{
+			tool: "talos_etcd",
+			args: map[string]any{
+				"query": "alarms",
+			},
+			want: `"messages":`,
+		},
+		{
+			tool: "talos_events",
+			want: `(?m)^\d{4}-\d\d-\d\dT\S+Z machine\.\w+Event `,
+		},
+		{
+			tool: "talos_images",
+			want: `/kube-apiserver:v\S+ sha256:`,
+		},
+		{
+			tool: "talos_netstat",
+			args: map[string]any{
+				"filter": "listening",
+			},
+			want: `:50000 \S+ LISTEN [1-9]\d*/`,
+		},
+		{
+			tool: "talos_processes",
+			want: `kube-apiserver`,
+		},
+		{
+			tool: "talos_stats",
+			args: map[string]any{
+				"namespace": "cri",
+			},
+			want: `(?m)^[1-9]\d* [1-9]\d* kube-system/kube-apiserver-`,
+		},
+		// both routes go through Omni, which does not grant the os:admin role
+		{
+			tool: "talos_health",
+			want: `\nstopped: the checks require the os:admin role`,
+		},
+	} {
+		t.Run(tc.tool, func(t *testing.T) {
+			check(t, tc.tool, tc.args, tc.want)
+		})
 	}
 
-	if out := s.mustCall(t, "talos_get", with(map[string]any{"type": "service", "id": "etcd"})); !strings.Contains(out, "running: true") {
-		t.Fatalf("etcd not running: %s", out)
-	}
+	// talos_logs takes the kube-apiserver container as found by other tools
+	for _, tc := range []struct {
+		args map[string]any
+		tool string
+		find string
+		id   string
+	}{
+		{
+			// the kubelet links container logs as <pod>_<namespace>_<container>-<ID>.log
+			tool: "talos_ls",
+			args: map[string]any{
+				"path": "/var/log/containers",
+			},
+			find: `/(kube-apiserver-[^_/\s]+)_kube-system_kube-apiserver-`,
+			id:   "kube-system/%s:kube-apiserver",
+		},
+		{
+			tool: "talos_containers",
+			args: map[string]any{
+				"namespace": "cri",
+			},
+			find: `"id":"(kube-system/kube-apiserver-[^":]+:kube-apiserver:[^"]+)"`,
+			id:   "%s",
+		},
+	} {
+		t.Run("talos_logs from "+tc.tool, func(t *testing.T) {
+			out := check(t, tc.tool, tc.args, tc.find)
+			id := fmt.Sprintf(tc.id, regexp.MustCompile(tc.find).FindStringSubmatch(out)[1])
 
-	if out := s.mustCall(t, "talos_logs", with(map[string]any{"service": "etcd", "tail_lines": 10})); len(strings.Split(out, "\n")) < 3 {
-		t.Fatalf("talos_logs returned no logs: %s", out)
-	}
-
-	if out := s.mustCall(t, "talos_dmesg", with(map[string]any{"tail_lines": 10})); !slices.ContainsFunc(strings.Split(out, "\n")[1:], func(l string) bool { return l != "" }) {
-		t.Fatalf("talos_dmesg returned no lines: %s", out)
-	}
-
-	if out := s.mustCall(t, "talos_du", with(map[string]any{"path": "/var/log", "depth": 0})); !regexp.MustCompile(`\n[1-9]\d* /var/log\n$`).MatchString(out) {
-		t.Fatalf("talos_du /var/log: %s", out)
-	}
-
-	// protojson leaves out zero values
-	if out := s.mustCall(t, "talos_statfs", with(map[string]any{"path": "/var"})); !strings.Contains(out, `"size":`) {
-		t.Fatalf("talos_statfs /var: %s", out)
-	}
-
-	if out := s.mustCall(t, "talos_read", with(map[string]any{"path": "/etc/os-release"})); !strings.Contains(out, "ID=talos") {
-		t.Fatalf("talos_read /etc/os-release: %s", out)
-	}
-
-	// the kubelet links container logs as <pod>_<namespace>_<container>-<ID>.log
-	containers := s.mustCall(t, "talos_ls", with(map[string]any{"path": "/var/log/containers"}))
-
-	apiserver := regexp.MustCompile(`/(kube-apiserver-[^_/\s]+)_kube-system_kube-apiserver-`).FindStringSubmatch(containers)
-	if apiserver == nil {
-		t.Fatalf("talos_ls does not list kube-apiserver logs: %s", containers)
-	}
-
-	if out := s.mustCall(t, "talos_logs", with(map[string]any{
-		"namespace": "cri", "service": "kube-system/" + apiserver[1] + ":kube-apiserver", "tail_lines": 10,
-	})); len(strings.Split(out, "\n")) < 3 {
-		t.Fatalf("talos_logs returned no kube-apiserver logs: %s", out)
+			check(t, "talos_logs", map[string]any{
+				"namespace":  "cri",
+				"service":    id,
+				"tail_lines": 10,
+			}, anyLine)
+		})
 	}
 }
 

@@ -18,6 +18,15 @@ rules:
       - talos_logs
       - talos_dmesg
       - talos_version
+      - talos_containers
+      - talos_services
+      - talos_etcd
+      - talos_health
+      - talos_events
+      - talos_processes
+      - talos_netstat
       - talos_du
       - talos_ls
+      - talos_stats
+      - talos_images
       - talos_statfs

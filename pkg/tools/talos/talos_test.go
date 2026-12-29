@@ -7,17 +7,25 @@ package talos_test
 import (
 	"context"
 	"crypto/tls"
+	"encoding/base32"
+	"encoding/binary"
 	"fmt"
 	"maps"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/siderolabs/talos/pkg/machinery/api/cluster"
 	"github.com/siderolabs/talos/pkg/machinery/api/common"
 	"github.com/siderolabs/talos/pkg/machinery/api/machine"
 	talosclient "github.com/siderolabs/talos/pkg/machinery/client"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/anypb"
 	"google.golang.org/protobuf/types/known/emptypb"
 
 	"github.com/siderolabs/mcp-server/pkg/policy"
@@ -98,8 +106,16 @@ func TestUnreachableNode(t *testing.T) {
 		{tool: "talos_get", args: map[string]any{"nodes": nodes, "type": "members"}},
 		{tool: "talos_logs", args: map[string]any{"nodes": nodes, "service": "kubelet"}},
 		{tool: "talos_dmesg", args: map[string]any{"nodes": nodes}},
+		{tool: "talos_containers", args: map[string]any{"nodes": nodes}},
+		{tool: "talos_services", args: map[string]any{"nodes": nodes}},
+		{tool: "talos_etcd", args: map[string]any{"nodes": nodes}},
+		{tool: "talos_events", args: map[string]any{"nodes": nodes}},
+		{tool: "talos_processes", args: map[string]any{"nodes": nodes}},
+		{tool: "talos_netstat", args: map[string]any{"nodes": nodes}},
 		{tool: "talos_du", args: map[string]any{"nodes": nodes, "path": "/"}},
 		{tool: "talos_ls", args: map[string]any{"nodes": nodes, "path": "/"}},
+		{tool: "talos_stats", args: map[string]any{"nodes": nodes}},
+		{tool: "talos_images", args: map[string]any{"nodes": nodes}},
 		{tool: "talos_statfs", args: map[string]any{"nodes": nodes, "path": "/"}},
 		{tool: "talos_read", args: map[string]any{"nodes": nodes, "path": "/etc/os-release"}},
 	} {
@@ -161,6 +177,8 @@ func fakeNode(t *testing.T) *talosclient.Client {
 
 	server := grpc.NewServer()
 	machine.RegisterMachineServiceServer(server, fakeMachine{})
+	cluster.RegisterClusterServiceServer(server, fakeCluster{})
+	machine.RegisterImageServiceServer(server, fakeImages{})
 	machine.RegisterStorageServiceServer(server, fakeStorage{})
 
 	ts := httptest.NewUnstartedServer(server)
@@ -195,6 +213,31 @@ func TestTools(t *testing.T) {
 		{tool: "talos_logs", args: map[string]any{"service": "kubelet"}, want: `system CONTAINERD kubelet 200`},
 		{tool: "talos_logs", args: map[string]any{"service": "kube-system/pod:app", "namespace": "cri", "tail_lines": 5}, want: `k8s.io CRI kube-system/pod:app 5`},
 		{tool: "talos_logs", args: map[string]any{"service": "app", "namespace": "taloscontainers"}, want: `taloscontainers CONTAINERD app 200`},
+		{tool: "talos_containers", args: map[string]any{}, want: `"id":"system/CONTAINERD"`},
+		{tool: "talos_containers", args: map[string]any{"namespace": "cri"}, want: `"id":"k8s.io/CRI"`},
+		{tool: "talos_services", args: map[string]any{}, want: `"id":"etcd"`},
+		{tool: "talos_etcd", args: map[string]any{}, want: `"dbSize":"42"`},
+		{tool: "talos_etcd", args: map[string]any{"query": "members"}, want: `"hostname":"cp-1"`},
+		{tool: "talos_etcd", args: map[string]any{"query": "alarms"}, want: `"alarm":"NOSPACE"`},
+		{tool: "talos_health", args: map[string]any{}, want: `waiting 1m0s
+healthy
+`},
+		{tool: "talos_health", args: map[string]any{"timeout_seconds": 2}, want: "desc = no\nstopped: "},
+		{tool: "talos_health", args: map[string]any{"timeout_seconds": 1}, want: `waiting 1s
+error: `},
+		{tool: "talos_events", args: map[string]any{}, want: `2026-12-29T00:00:00Z machine.ServiceStateEvent actor="me" {"service":"kubelet"`},
+		{tool: "talos_events", args: map[string]any{"tail_events": 1}, want: `service":"kubelet"`},
+		{tool: "talos_processes", args: map[string]any{}, want: `COMMAND
+2 0  0 1.00 200 /bin/big
+1 0  0 9.00 100 init --flag
+`},
+		{tool: "talos_processes", args: map[string]any{"sort": "cpu", "limit": 1}, want: `COMMAND
+1 0  0 9.00 100 init --flag
+`},
+		{tool: "talos_netstat", args: map[string]any{}, want: `tcp6 [::1]:50000 [::]:0 LISTEN 7/apid ALL-false
+`},
+		{tool: "talos_netstat", args: map[string]any{"filter": "listening", "pods": true}, want: `LISTENING-true
+`},
 		{tool: "talos_du", args: map[string]any{"path": "/var"}, want: `2 /var false
 `},
 		{tool: "talos_du", args: map[string]any{"path": "/var", "depth": 0, "all": true}, want: `1 /var true
@@ -205,6 +248,15 @@ func TestTools(t *testing.T) {
 `},
 		{tool: "talos_ls", args: map[string]any{"path": "/many"}, want: `... truncated at 1000 entries
 `},
+		{tool: "talos_stats", args: map[string]any{}, want: `ID
+20 7 big
+10 9 system/CONTAINERD
+`},
+		{tool: "talos_stats", args: map[string]any{"namespace": "cri"}, want: `k8s.io/CRI`},
+		{tool: "talos_images", args: map[string]any{}, want: `CRI/NS_CRI sha256:abc size=5`},
+		{tool: "talos_images", args: map[string]any{"namespace": "system"}, want: `CRI/NS_SYSTEM`},
+		{tool: "talos_images", args: map[string]any{"namespace": "inmem"}, want: `CONTAINERD/NS_SYSTEM`},
+		{tool: "talos_images", args: map[string]any{"namespace": "taloscontainers"}, want: `CONTAINERD/NS_TALOSCONTAINERS`},
 		{tool: "talos_statfs", args: map[string]any{"path": "/var"}, want: `"size":"4"`},
 		{tool: "talos_read", args: map[string]any{"path": "/etc/os-release"}, want: `contents of /etc/os-release`},
 		{tool: "talos_read", args: map[string]any{"path": "/etc/os-release", "max_bytes": 8}, want: `contents
@@ -231,6 +283,115 @@ func (fakeMachine) Logs(req *machine.LogsRequest, stream grpc.ServerStreamingSer
 	return stream.Send(&common.Data{Bytes: fmt.Appendf(nil, "%s %s %s %d", req.GetNamespace(), req.GetDriver(), req.GetId(), req.GetTailLines())})
 }
 
+func (fakeMachine) Containers(_ context.Context, req *machine.ContainersRequest) (*machine.ContainersResponse, error) {
+	return &machine.ContainersResponse{Messages: []*machine.Container{{
+		Containers: []*machine.ContainerInfo{{Id: req.GetNamespace() + "/" + req.GetDriver().String()}},
+	}}}, nil
+}
+
+func (fakeMachine) ServiceList(context.Context, *emptypb.Empty) (*machine.ServiceListResponse, error) {
+	return &machine.ServiceListResponse{Messages: []*machine.ServiceList{{Services: []*machine.ServiceInfo{{Id: "etcd"}}}}}, nil
+}
+
+func (fakeMachine) EtcdStatus(context.Context, *emptypb.Empty) (*machine.EtcdStatusResponse, error) {
+	return &machine.EtcdStatusResponse{Messages: []*machine.EtcdStatus{{MemberStatus: &machine.EtcdMemberStatus{DbSize: 42}}}}, nil
+}
+
+func (fakeMachine) EtcdMemberList(context.Context, *machine.EtcdMemberListRequest) (*machine.EtcdMemberListResponse, error) {
+	return &machine.EtcdMemberListResponse{Messages: []*machine.EtcdMembers{{Members: []*machine.EtcdMember{{Hostname: "cp-1"}}}}}, nil
+}
+
+func (fakeMachine) EtcdAlarmList(context.Context, *emptypb.Empty) (*machine.EtcdAlarmListResponse, error) {
+	return &machine.EtcdAlarmListResponse{Messages: []*machine.EtcdAlarm{{
+		MemberAlarms: []*machine.EtcdMemberAlarm{{Alarm: machine.EtcdMemberAlarm_NOSPACE}},
+	}}}, nil
+}
+
+type fakeCluster struct {
+	cluster.UnimplementedClusterServiceServer
+}
+
+// HealthCheck fails for a timeout of one second, and retries a denied check for a timeout of two seconds.
+func (fakeCluster) HealthCheck(req *cluster.HealthCheckRequest, stream grpc.ServerStreamingServer[cluster.HealthCheckProgress]) error {
+	timeout := req.GetWaitTimeout().AsDuration()
+
+	if err := stream.Send(&cluster.HealthCheckProgress{Message: "waiting " + timeout.String()}); err != nil {
+		return err
+	}
+
+	if timeout == 2*time.Second {
+		if err := stream.Send(&cluster.HealthCheckProgress{Message: "waiting for nodes: " + status.Error(codes.PermissionDenied, "no").Error()}); err != nil {
+			return err
+		}
+
+		<-stream.Context().Done()
+
+		return stream.Context().Err()
+	}
+
+	if timeout == time.Second {
+		return status.Error(codes.DeadlineExceeded, "etcd is not healthy")
+	}
+
+	return nil
+}
+
+func TestSingleNode(t *testing.T) {
+	cs := connect(t, talos.Backends{Direct: fakeNode(t)})
+
+	for _, tool := range []string{
+		"talos_health",
+	} {
+		if out, isErr := call(t, cs, tool, map[string]any{"nodes": []string{"a", "b"}}); !isErr || !strings.Contains(out, "maxItems") {
+			t.Errorf("%s accepted two nodes: %q", tool, out)
+		}
+	}
+}
+
+func (fakeMachine) Events(_ *machine.EventsRequest, stream grpc.ServerStreamingServer[machine.Event]) error {
+	payload, err := proto.Marshal(&machine.ServiceStateEvent{Service: "kubelet"})
+	if err != nil {
+		return err
+	}
+
+	id := binary.BigEndian.AppendUint32(nil, uint32(time.Date(2026, 12, 29, 0, 0, 0, 0, time.UTC).Unix()))
+	id = append(id, make([]byte, 8)...)
+
+	for _, ev := range []*machine.Event{
+		{},
+		{
+			Id:      strings.ToLower(base32.HexEncoding.WithPadding(base32.NoPadding).EncodeToString(id)),
+			ActorId: "me",
+			Data:    &anypb.Any{TypeUrl: "talos/runtime/machine.ServiceStateEvent", Value: payload},
+		},
+	} {
+		if err := stream.Send(ev); err != nil {
+			return err
+		}
+	}
+
+	// follow, as Talos does
+	<-stream.Context().Done()
+
+	return stream.Context().Err()
+}
+
+func (fakeMachine) Processes(context.Context, *emptypb.Empty) (*machine.ProcessesResponse, error) {
+	return &machine.ProcessesResponse{Messages: []*machine.Process{{Processes: []*machine.ProcessInfo{
+		{Pid: 1, CpuTime: 9, ResidentMemory: 100, Args: "init --flag"},
+		{Pid: 2, CpuTime: 1, ResidentMemory: 200, Executable: "/bin/big"},
+	}}}}, nil
+}
+
+func (fakeMachine) Netstat(_ context.Context, req *machine.NetstatRequest) (*machine.NetstatResponse, error) {
+	return &machine.NetstatResponse{Messages: []*machine.Netstat{{Connectrecord: []*machine.ConnectRecord{{
+		L4Proto: "tcp6", Localip: "::1", Localport: 50000, Remoteip: "::",
+		State:   machine.ConnectRecord_LISTEN,
+		Process: &machine.ConnectRecord_Process{Pid: 7, Name: "apid"},
+		Netns:   fmt.Sprintf("%s-%v", req.GetFilter(), req.GetNetns().GetAllnetns()),
+	}}}}}, nil
+}
+
 // DiskUsage returns the recursion depth as the size.
 func (fakeMachine) DiskUsage(req *machine.DiskUsageRequest, stream grpc.ServerStreamingServer[machine.DiskUsageInfo]) error {
 	return stream.Send(&machine.DiskUsageInfo{Name: fmt.Sprintf("%s %v", req.GetPaths()[0], req.GetAll()), Size: int64(req.GetRecursionDepth())})
@@ -251,6 +412,27 @@ func (fakeMachine) List(req *machine.ListRequest, stream grpc.ServerStreamingSer
 	}
 
 	return nil
+}
+
+func (fakeMachine) Stats(_ context.Context, req *machine.StatsRequest) (*machine.StatsResponse, error) {
+	return &machine.StatsResponse{Messages: []*machine.Stats{{
+		Stats: []*machine.Stat{
+			{Id: req.GetNamespace() + "/" + req.GetDriver().String(), MemoryUsage: 10, CpuUsage: 9},
+			{Id: "big", MemoryUsage: 20, CpuUsage: 7},
+		},
+	}}}, nil
+}
+
+type fakeImages struct {
+	machine.UnimplementedImageServiceServer
+}
+
+func (fakeImages) List(req *machine.ImageServiceListRequest, stream grpc.ServerStreamingServer[machine.ImageServiceListResponse]) error {
+	return stream.Send(&machine.ImageServiceListResponse{
+		Name:   req.GetContainerd().GetDriver().String() + "/" + req.GetContainerd().GetNamespace().String(),
+		Digest: "sha256:abc",
+		Size:   5,
+	})
 }
 
 type fakeStorage struct {
