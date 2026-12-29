@@ -24,7 +24,12 @@ func talosStatfs(b backends) tools.Tool[talosStatfsInput] {
 		Def: &mcp.Tool{
 			Name:        "talos_statfs",
 			Description: "Get size, usage and inodes of the filesystem holding a path on each node, like `df`. Requires Talos 1.15 or later.",
-			Annotations: readOnly(),
+			Annotations: &mcp.ToolAnnotations{
+				ReadOnlyHint:    true,
+				DestructiveHint: new(false),
+				IdempotentHint:  true,
+				OpenWorldHint:   new(false),
+			},
 			InputSchema: tools.InputSchema[talosStatfsInput](targetSchema),
 		},
 		Handler: func(ctx context.Context, _ *mcp.CallToolRequest, in talosStatfsInput) (*mcp.CallToolResult, any, error) {

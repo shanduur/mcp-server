@@ -25,7 +25,12 @@ func talosDmesg(b backends) tools.Tool[talosDmesgInput] {
 		Def: &mcp.Tool{
 			Name:        "talos_dmesg",
 			Description: "Get kernel log from each node, equivalent to `talosctl dmesg`.",
-			Annotations: readOnly(),
+			Annotations: &mcp.ToolAnnotations{
+				ReadOnlyHint:    true,
+				DestructiveHint: new(false),
+				IdempotentHint:  true,
+				OpenWorldHint:   new(false),
+			},
 			InputSchema: tools.InputSchema[talosDmesgInput](func(props map[string]*jsonschema.Schema) {
 				targetSchema(props)
 				tailLines(props)

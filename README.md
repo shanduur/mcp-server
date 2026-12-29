@@ -39,6 +39,11 @@ What an agent may actually call is decided by the [policy](#policy).
 | `talos_statfs` | Filesystem size, usage and inodes of a path (like `df`) |
 | `talos_read` | File contents, requires `os:admin` (like `talosctl read`) |
 | `talos_pcap` | Summary of captured packets, requires `os:operator` (like `talosctl pcap`) |
+| `talos_service_control` | Start, stop or restart a service (like `talosctl service <id> restart`) |
+| `talos_reboot` | Reboot a node (like `talosctl reboot`) |
+| `talos_etcd_defrag` | Defragment the etcd database of a node (like `talosctl etcd defrag`) |
+| `talos_etcd_alarm_disarm` | Disarm etcd alarms (like `talosctl etcd alarm disarm`) |
+| `talos_image_pull` | Pull an image to the node (like `talosctl image pull`) |
 | `factory_info` | Image Factory edition (standard or enterprise) and version |
 | `factory_versions` | Talos versions available in Image Factory |
 | `factory_extensions` | System extensions and overlays for a Talos version |

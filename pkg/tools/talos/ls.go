@@ -29,7 +29,12 @@ func talosLs(b backends) tools.Tool[talosLsInput] {
 		Def: &mcp.Tool{
 			Name:        "talos_ls",
 			Description: "List files of a directory on each node, equivalent to `talosctl list --long`.",
-			Annotations: readOnly(),
+			Annotations: &mcp.ToolAnnotations{
+				ReadOnlyHint:    true,
+				DestructiveHint: new(false),
+				IdempotentHint:  true,
+				OpenWorldHint:   new(false),
+			},
 			InputSchema: tools.InputSchema[talosLsInput](func(props map[string]*jsonschema.Schema) {
 				targetSchema(props)
 				bounds(props["depth"], 1, 1, 10)

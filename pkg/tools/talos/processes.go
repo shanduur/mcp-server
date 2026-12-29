@@ -30,7 +30,12 @@ func talosProcesses(b backends) tools.Tool[talosProcessesInput] {
 		Def: &mcp.Tool{
 			Name:        "talos_processes",
 			Description: "List the processes using most memory or CPU time on each node, equivalent to `talosctl processes`.",
-			Annotations: readOnly(),
+			Annotations: &mcp.ToolAnnotations{
+				ReadOnlyHint:    true,
+				DestructiveHint: new(false),
+				IdempotentHint:  true,
+				OpenWorldHint:   new(false),
+			},
 			InputSchema: tools.InputSchema[talosProcessesInput](func(props map[string]*jsonschema.Schema) {
 				targetSchema(props)
 				enum(props["sort"], "memory", "cpu")

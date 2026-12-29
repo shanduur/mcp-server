@@ -31,7 +31,12 @@ func talosNetstat(b backends) tools.Tool[talosNetstatInput] {
 		Def: &mcp.Tool{
 			Name:        "talos_netstat",
 			Description: "List TCP and UDP sockets with their processes on each node, equivalent to `talosctl netstat`.",
-			Annotations: readOnly(),
+			Annotations: &mcp.ToolAnnotations{
+				ReadOnlyHint:    true,
+				DestructiveHint: new(false),
+				IdempotentHint:  true,
+				OpenWorldHint:   new(false),
+			},
 			InputSchema: tools.InputSchema[talosNetstatInput](func(props map[string]*jsonschema.Schema) {
 				targetSchema(props)
 				enum(props["filter"], "all", "connected", "listening")

@@ -124,6 +124,8 @@ func TestUnreachableNode(t *testing.T) {
 		{tool: "talos_statfs", args: map[string]any{"nodes": nodes, "path": "/"}},
 		{tool: "talos_read", args: map[string]any{"nodes": nodes, "path": "/etc/os-release"}},
 		{tool: "talos_pcap", args: map[string]any{"nodes": nodes, "interface": "eth0"}},
+		{tool: "talos_service_control", args: map[string]any{"nodes": nodes, "service": "kubelet", "action": "restart"}},
+		{tool: "talos_image_pull", args: map[string]any{"nodes": nodes, "image": "pause:3"}},
 	} {
 		t.Run(tc.tool, func(t *testing.T) {
 			out, isErr := call(t, cs, tc.tool, tc.args)
@@ -274,6 +276,20 @@ error: `},
 		{tool: "talos_pcap", args: map[string]any{"interface": "api", "duration_seconds": 1}, want: `no packets captured
 `},
 		{tool: "talos_pcap", args: map[string]any{"interface": "api", "max_packets": 1, "bpf_filter": "{ 0x6, 0, 0, 0x00040000 },\n"}, want: `ports 1234->50000 flags=SYN`},
+		{tool: "talos_service_control", args: map[string]any{"service": "kubelet", "action": "start"}, want: `"resp":"start kubelet"`},
+		{tool: "talos_service_control", args: map[string]any{"service": "kubelet", "action": "stop"}, want: `"resp":"stop kubelet"`},
+		{tool: "talos_service_control", args: map[string]any{"service": "kubelet", "action": "restart"}, want: `"resp":"restart kubelet"`},
+		{tool: "talos_reboot", args: map[string]any{}, want: `"actorId":"DEFAULT"`},
+		{tool: "talos_reboot", args: map[string]any{"mode": "powercycle"}, want: `"actorId":"POWERCYCLE"`},
+		{tool: "talos_reboot", args: map[string]any{"mode": "force"}, want: `"actorId":"FORCE"`},
+		{tool: "talos_etcd_defrag", args: map[string]any{}, want: `defragmented
+`},
+		{tool: "talos_etcd_alarm_disarm", args: map[string]any{}, want: `"alarm":"NOSPACE"`},
+		{tool: "talos_image_pull", args: map[string]any{"image": "pause:3"}, want: `pulled NS_CRI/pause:3
+`},
+		{tool: "talos_image_pull", args: map[string]any{"image": "pause:3", "namespace": "system"}, want: `pulled NS_SYSTEM/pause:3
+`},
+		{tool: "talos_image_pull", args: map[string]any{"image": "missing"}, want: `error: the pull ended without an image name`},
 	} {
 		t.Run(tc.tool+"/"+tc.want, func(t *testing.T) {
 			t.Parallel()
@@ -352,6 +368,9 @@ func TestSingleNode(t *testing.T) {
 
 	for _, tool := range []string{
 		"talos_health",
+		"talos_etcd_alarm_disarm",
+		"talos_etcd_defrag",
+		"talos_reboot",
 	} {
 		if out, isErr := call(t, cs, tool, map[string]any{"nodes": []string{"a", "b"}}); !isErr || !strings.Contains(out, "maxItems") {
 			t.Errorf("%s accepted two nodes: %q", tool, out)
@@ -505,4 +524,45 @@ func TestInvalidBPF(t *testing.T) {
 	if !isErr || !strings.Contains(out, "invalid BPF instruction") {
 		t.Errorf("BPF expression accepted: %q", out)
 	}
+}
+
+func (fakeMachine) ServiceStart(_ context.Context, req *machine.ServiceStartRequest) (*machine.ServiceStartResponse, error) {
+	return &machine.ServiceStartResponse{Messages: []*machine.ServiceStart{{Resp: "start " + req.GetId()}}}, nil
+}
+
+func (fakeMachine) ServiceStop(_ context.Context, req *machine.ServiceStopRequest) (*machine.ServiceStopResponse, error) {
+	return &machine.ServiceStopResponse{Messages: []*machine.ServiceStop{{Resp: "stop " + req.GetId()}}}, nil
+}
+
+func (fakeMachine) ServiceRestart(_ context.Context, req *machine.ServiceRestartRequest) (*machine.ServiceRestartResponse, error) {
+	return &machine.ServiceRestartResponse{Messages: []*machine.ServiceRestart{{Resp: "restart " + req.GetId()}}}, nil
+}
+
+func (fakeMachine) Reboot(_ context.Context, req *machine.RebootRequest) (*machine.RebootResponse, error) {
+	return &machine.RebootResponse{Messages: []*machine.Reboot{{ActorId: req.GetMode().String()}}}, nil
+}
+
+func (fakeMachine) EtcdDefragment(context.Context, *emptypb.Empty) (*machine.EtcdDefragmentResponse, error) {
+	return &machine.EtcdDefragmentResponse{Messages: []*machine.EtcdDefragment{{}}}, nil
+}
+
+func (fakeMachine) EtcdAlarmDisarm(context.Context, *emptypb.Empty) (*machine.EtcdAlarmDisarmResponse, error) {
+	return &machine.EtcdAlarmDisarmResponse{Messages: []*machine.EtcdAlarmDisarm{{
+		MemberAlarms: []*machine.EtcdMemberAlarm{{Alarm: machine.EtcdMemberAlarm_NOSPACE}},
+	}}}, nil
+}
+
+// Pull ends without a name for the image "missing".
+func (fakeImages) Pull(req *machine.ImageServicePullRequest, stream grpc.ServerStreamingServer[machine.ImageServicePullResponse]) error {
+	if err := stream.Send(&machine.ImageServicePullResponse{Response: &machine.ImageServicePullResponse_PullProgress{}}); err != nil {
+		return err
+	}
+
+	if req.GetImageRef() == "missing" {
+		return nil
+	}
+
+	return stream.Send(&machine.ImageServicePullResponse{
+		Response: &machine.ImageServicePullResponse_Name{Name: req.GetContainerd().GetNamespace().String() + "/" + req.GetImageRef()},
+	})
 }

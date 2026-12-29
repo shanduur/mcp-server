@@ -18,7 +18,12 @@ func talosVersion(b backends) tools.Tool[talosTarget] {
 		Def: &mcp.Tool{
 			Name:        "talos_version",
 			Description: "Get Talos version information from each node, equivalent to `talosctl version`.",
-			Annotations: readOnly(),
+			Annotations: &mcp.ToolAnnotations{
+				ReadOnlyHint:    true,
+				DestructiveHint: new(false),
+				IdempotentHint:  true,
+				OpenWorldHint:   new(false),
+			},
 			InputSchema: tools.InputSchema[talosTarget](targetSchema),
 		},
 		Handler: func(ctx context.Context, _ *mcp.CallToolRequest, in talosTarget) (*mcp.CallToolResult, any, error) {

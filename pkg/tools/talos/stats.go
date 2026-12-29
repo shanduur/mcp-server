@@ -30,7 +30,12 @@ func talosStats(b backends) tools.Tool[talosStatsInput] {
 			Name: "talos_stats",
 			Description: "Get memory and cumulative CPU usage of containers on each node, highest memory first, " +
 				"equivalent to `talosctl stats`.",
-			Annotations: readOnly(),
+			Annotations: &mcp.ToolAnnotations{
+				ReadOnlyHint:    true,
+				DestructiveHint: new(false),
+				IdempotentHint:  true,
+				OpenWorldHint:   new(false),
+			},
 			InputSchema: tools.InputSchema[talosStatsInput](func(props map[string]*jsonschema.Schema) {
 				targetSchema(props)
 				containerNamespaces(props)

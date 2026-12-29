@@ -191,16 +191,6 @@ func onNode(ctx context.Context, c *talosclient.Client, node string, fn func(ctx
 	return out + "error: " + err.Error() + "\n"
 }
 
-// readOnly annotates tools which do not change nodes.
-func readOnly() *mcp.ToolAnnotations {
-	return &mcp.ToolAnnotations{
-		ReadOnlyHint:    true,
-		DestructiveHint: new(false),
-		IdempotentHint:  true,
-		OpenWorldHint:   new(false),
-	}
-}
-
 // jsonLine renders the result of a unary Talos API call as a line of JSON.
 func jsonLine(resp proto.Message, err error) (string, error) {
 	if err != nil {
@@ -239,6 +229,11 @@ func Register(server *mcp.Server, routes Backends) {
 	tools.Add(server, talosStatfs(b))
 	tools.Add(server, talosRead(b))
 	tools.Add(server, talosPcap(b))
+	tools.Add(server, talosServiceControl(b))
+	tools.Add(server, talosReboot(b))
+	tools.Add(server, talosEtcdDefrag(b))
+	tools.Add(server, talosEtcdAlarmDisarm(b))
+	tools.Add(server, talosImagePull(b))
 }
 
 // readStream drains a Talos data stream into a string.

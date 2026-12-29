@@ -33,7 +33,12 @@ func talosHealth(b backends) tools.Tool[talosHealthInput] {
 			Description: "Check the health of the whole cluster (etcd, Kubernetes, nodes), equivalent to `talosctl health`. " +
 				"Pass a single control plane node, which runs the checks for all nodes. " +
 				"Requires the os:admin role, which Omni does not grant: for clusters managed by Omni get ClusterStatuses with omni_get instead.",
-			Annotations: readOnly(),
+			Annotations: &mcp.ToolAnnotations{
+				ReadOnlyHint:    true,
+				DestructiveHint: new(false),
+				IdempotentHint:  true,
+				OpenWorldHint:   new(false),
+			},
 			InputSchema: tools.InputSchema[talosHealthInput](func(props map[string]*jsonschema.Schema) {
 				targetSchema(props)
 				singleNode(props)

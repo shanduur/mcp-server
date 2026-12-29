@@ -18,7 +18,12 @@ func talosServices(b backends) tools.Tool[talosTarget] {
 		Def: &mcp.Tool{
 			Name:        "talos_services",
 			Description: "List Talos services with their state, health and recent events on each node, equivalent to `talosctl services`.",
-			Annotations: readOnly(),
+			Annotations: &mcp.ToolAnnotations{
+				ReadOnlyHint:    true,
+				DestructiveHint: new(false),
+				IdempotentHint:  true,
+				OpenWorldHint:   new(false),
+			},
 			InputSchema: tools.InputSchema[talosTarget](targetSchema),
 		},
 		Handler: func(ctx context.Context, _ *mcp.CallToolRequest, in talosTarget) (*mcp.CallToolResult, any, error) {

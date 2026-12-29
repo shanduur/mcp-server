@@ -26,7 +26,12 @@ func talosEtcd(b backends) tools.Tool[talosEtcdInput] {
 			Name: "talos_etcd",
 			Description: "Get etcd status, members or alarms from each control plane node, " +
 				"equivalent to `talosctl etcd status`, `talosctl etcd members` and `talosctl etcd alarm list`.",
-			Annotations: readOnly(),
+			Annotations: &mcp.ToolAnnotations{
+				ReadOnlyHint:    true,
+				DestructiveHint: new(false),
+				IdempotentHint:  true,
+				OpenWorldHint:   new(false),
+			},
 			InputSchema: tools.InputSchema[talosEtcdInput](func(props map[string]*jsonschema.Schema) {
 				targetSchema(props)
 				enum(props["query"], "status", "members", "alarms")

@@ -28,7 +28,12 @@ func talosDu(b backends) tools.Tool[talosDuInput] {
 		Def: &mcp.Tool{
 			Name:        "talos_du",
 			Description: "Get disk usage in bytes of a path on each node, equivalent to `talosctl usage`.",
-			Annotations: readOnly(),
+			Annotations: &mcp.ToolAnnotations{
+				ReadOnlyHint:    true,
+				DestructiveHint: new(false),
+				IdempotentHint:  true,
+				OpenWorldHint:   new(false),
+			},
 			InputSchema: tools.InputSchema[talosDuInput](func(props map[string]*jsonschema.Schema) {
 				targetSchema(props)
 				bounds(props["depth"], 1, 0, 10)

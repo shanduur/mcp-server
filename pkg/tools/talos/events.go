@@ -36,7 +36,12 @@ func talosEvents(b backends) tools.Tool[talosEventsInput] {
 			Name: "talos_events",
 			Description: "Get recent runtime events (boot sequences, service state changes, config errors) from each node, " +
 				"equivalent to `talosctl events --tail`.",
-			Annotations: readOnly(),
+			Annotations: &mcp.ToolAnnotations{
+				ReadOnlyHint:    true,
+				DestructiveHint: new(false),
+				IdempotentHint:  true,
+				OpenWorldHint:   new(false),
+			},
 			InputSchema: tools.InputSchema[talosEventsInput](func(props map[string]*jsonschema.Schema) {
 				targetSchema(props)
 				bounds(props["tail_events"], 50, 1, 1000)

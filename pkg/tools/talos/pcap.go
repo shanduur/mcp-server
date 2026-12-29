@@ -43,7 +43,12 @@ func talosPcap(b backends) tools.Tool[talosPcapInput] {
 			Name: "talos_pcap",
 			Description: "Capture packets on each node and summarize them, one line per packet without payloads, " +
 				"equivalent to `talosctl pcap`. Requires the os:operator role.",
-			Annotations: readOnly(),
+			Annotations: &mcp.ToolAnnotations{
+				ReadOnlyHint:    true,
+				DestructiveHint: new(false),
+				IdempotentHint:  true,
+				OpenWorldHint:   new(false),
+			},
 			InputSchema: tools.InputSchema[talosPcapInput](func(props map[string]*jsonschema.Schema) {
 				targetSchema(props)
 				bounds(props["duration_seconds"], 5, 1, 60)

@@ -24,7 +24,12 @@ func talosGet(b backends) tools.Tool[talosGetInput] {
 		Def: &mcp.Tool{
 			Name:        "talos_get",
 			Description: "Get or list Talos COSI resources as YAML on each node, equivalent to `talosctl get`. Use type 'rd' to discover available types.",
-			Annotations: readOnly(),
+			Annotations: &mcp.ToolAnnotations{
+				ReadOnlyHint:    true,
+				DestructiveHint: new(false),
+				IdempotentHint:  true,
+				OpenWorldHint:   new(false),
+			},
 			InputSchema: tools.InputSchema[talosGetInput](func(props map[string]*jsonschema.Schema) {
 				targetSchema(props)
 				props["type"].Description = "resource type or alias as accepted by talosctl get, e.g. members, service, machineconfig"

@@ -25,7 +25,12 @@ func talosContainers(b backends) tools.Tool[talosContainersInput] {
 			Name: "talos_containers",
 			Description: "List containers on each node, equivalent to `talosctl containers`. " +
 				"Container IDs from the cri namespace can be passed to talos_logs.",
-			Annotations: readOnly(),
+			Annotations: &mcp.ToolAnnotations{
+				ReadOnlyHint:    true,
+				DestructiveHint: new(false),
+				IdempotentHint:  true,
+				OpenWorldHint:   new(false),
+			},
 			InputSchema: tools.InputSchema[talosContainersInput](func(props map[string]*jsonschema.Schema) {
 				targetSchema(props)
 				containerNamespaces(props)

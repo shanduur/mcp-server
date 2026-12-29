@@ -26,7 +26,12 @@ func talosLogs(b backends) tools.Tool[talosLogsInput] {
 		Def: &mcp.Tool{
 			Name:        "talos_logs",
 			Description: "Get logs of a service or container from each node, equivalent to `talosctl logs`.",
-			Annotations: readOnly(),
+			Annotations: &mcp.ToolAnnotations{
+				ReadOnlyHint:    true,
+				DestructiveHint: new(false),
+				IdempotentHint:  true,
+				OpenWorldHint:   new(false),
+			},
 			InputSchema: tools.InputSchema[talosLogsInput](func(props map[string]*jsonschema.Schema) {
 				targetSchema(props)
 				tailLines(props)

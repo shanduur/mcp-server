@@ -29,7 +29,12 @@ func talosImages(b backends) tools.Tool[talosImagesInput] {
 		Def: &mcp.Tool{
 			Name:        "talos_images",
 			Description: "List container images stored on each node, equivalent to `talosctl image list`.",
-			Annotations: readOnly(),
+			Annotations: &mcp.ToolAnnotations{
+				ReadOnlyHint:    true,
+				DestructiveHint: new(false),
+				IdempotentHint:  true,
+				OpenWorldHint:   new(false),
+			},
 			InputSchema: tools.InputSchema[talosImagesInput](func(props map[string]*jsonschema.Schema) {
 				targetSchema(props)
 				imageNamespaces(props)

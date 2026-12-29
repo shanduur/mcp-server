@@ -29,7 +29,12 @@ func talosRead(b backends) tools.Tool[talosReadInput] {
 		Def: &mcp.Tool{
 			Name:        "talos_read",
 			Description: "Read a text file from each node, equivalent to `talosctl read`. Requires the os:admin role; files may contain secrets.",
-			Annotations: readOnly(),
+			Annotations: &mcp.ToolAnnotations{
+				ReadOnlyHint:    true,
+				DestructiveHint: new(false),
+				IdempotentHint:  true,
+				OpenWorldHint:   new(false),
+			},
 			InputSchema: tools.InputSchema[talosReadInput](func(props map[string]*jsonschema.Schema) {
 				targetSchema(props)
 				bounds(props["max_bytes"], 64<<10, 1, 1<<20)

@@ -373,8 +373,9 @@ rules:
 `)...)
 
 		if tools := direct.tools(t); !slices.Equal(tools, []string{
-			"talos_containers", "talos_dmesg", "talos_du", "talos_etcd", "talos_events", "talos_get", "talos_health", "talos_images", "talos_logs",
-			"talos_ls", "talos_netstat", "talos_pcap", "talos_processes", "talos_read", "talos_services", "talos_statfs", "talos_stats", "talos_version",
+			"talos_containers", "talos_dmesg", "talos_du", "talos_etcd", "talos_etcd_alarm_disarm", "talos_etcd_defrag", "talos_events", "talos_get",
+			"talos_health", "talos_image_pull", "talos_images", "talos_logs", "talos_ls", "talos_netstat", "talos_pcap", "talos_processes", "talos_read",
+			"talos_reboot", "talos_service_control", "talos_services", "talos_statfs", "talos_stats", "talos_version",
 		}) {
 			t.Fatalf("unexpected tools: %v", tools)
 		}
@@ -420,7 +421,10 @@ rules:
 
 		visible := def.tools(t)
 
-		for _, tool := range []string{"omni_kubeconfig", "talos_pcap"} {
+		for _, tool := range []string{
+			"omni_kubeconfig", "talos_pcap",
+			"talos_etcd_alarm_disarm", "talos_etcd_defrag", "talos_image_pull", "talos_reboot", "talos_service_control",
+		} {
 			if slices.Contains(visible, tool) {
 				t.Fatalf("%s must be hidden by the default policy", tool)
 			}
@@ -437,6 +441,57 @@ rules:
 				t.Fatalf("%s: expected policy denial, got %v", tool, err)
 			}
 		}
+	})
+
+	// last, as it takes down the only control plane node
+	t.Run("reboot", func(t *testing.T) {
+		testReboot(t, s, target)
+	})
+}
+
+// testReboot reboots the target node and waits for it to come back with another boot ID.
+func testReboot(t *testing.T, s *server, target map[string]any) {
+	bootID := func() (string, error) {
+		// requests to a node which is going down may hang
+		ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+		defer cancel()
+
+		args := maps.Clone(target)
+		args["path"] = "/proc/sys/kernel/random/boot_id"
+
+		out, err := s.call(ctx, "talos_read", args)
+		if err != nil {
+			return "", err
+		}
+
+		id := regexp.MustCompile(`(?m)^[0-9a-f-]{36}$`).FindString(out)
+		if id == "" {
+			return "", fmt.Errorf("no boot ID: %s", out)
+		}
+
+		return id, nil
+	}
+
+	before, err := bootID()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if out := s.mustCall(t, "talos_reboot", target); !strings.Contains(out, `"actorId":"`) {
+		t.Fatalf("unexpected talos_reboot output: %s", out)
+	}
+
+	eventually(t, 10*time.Minute, func() error {
+		after, err := bootID()
+		if err != nil {
+			return err
+		}
+
+		if after == before {
+			return errors.New("node has not rebooted yet")
+		}
+
+		return nil
 	})
 }
 
@@ -601,6 +656,30 @@ func testTalosTools(t *testing.T, s *server, target map[string]any, talosVersion
 		{
 			tool: "talos_health",
 			want: `\nstopped: the checks require the os:admin role`,
+		},
+		{
+			tool: "talos_etcd_defrag",
+			want: `\ndefragmented\n$`,
+		},
+		{
+			tool: "talos_etcd_alarm_disarm",
+			want: `"messages":`,
+		},
+		// Talos may report the digest in place of the tag
+		{
+			tool: "talos_image_pull",
+			args: map[string]any{
+				"image": "registry.k8s.io/pause:3.10",
+			},
+			want: `\npulled registry\.k8s\.io/pause(:3\.10|@sha256:[0-9a-f]{64})\n$`,
+		},
+		{
+			tool: "talos_service_control",
+			args: map[string]any{
+				"service": "kubelet",
+				"action":  "restart",
+			},
+			want: `Service \\"kubelet\\" restarted`,
 		},
 	} {
 		t.Run(tc.tool, func(t *testing.T) {
