@@ -37,7 +37,7 @@ func talosProcesses(b backends) tools.Tool[talosProcessesInput] {
 				OpenWorldHint:   new(false),
 			},
 			InputSchema: tools.InputSchema[talosProcessesInput](func(props map[string]*jsonschema.Schema) {
-				targetSchema(props)
+				b.targetSchema(props)
 				enum(props["sort"], "memory", "cpu")
 				bounds(props["limit"], 50, 1, 1000)
 			}),

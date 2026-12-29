@@ -47,14 +47,66 @@ func TestGetResources(t *testing.T) {
 		want    string
 		wantErr bool
 	}{
-		{name: "list", in: tools.ResourceQuery{Type: "resourcedefinitions"}, want: "id: " + id},
-		{name: "get", in: tools.ResourceQuery{Type: "resourcedefinitions", ID: id}, want: "id: " + id},
-		{name: "selector match", in: tools.ResourceQuery{Type: "resourcedefinitions", Selector: "a=b"}, want: "id: " + id},
-		{name: "selector miss", in: tools.ResourceQuery{Type: "resourcedefinitions", Selector: "a=c"}},
-		{name: "empty namespace", in: tools.ResourceQuery{Type: "resourcedefinitions", Namespace: "other"}},
-		{name: "bad selector", in: tools.ResourceQuery{Type: "resourcedefinitions", Selector: "a in (b"}, wantErr: true},
-		{name: "missing id", in: tools.ResourceQuery{Type: "resourcedefinitions", ID: "nope"}, wantErr: true},
-		{name: "unknown type", in: tools.ResourceQuery{Type: "nope"}, wantErr: true},
+		{
+			name: "list",
+			in: tools.ResourceQuery{
+				Type: "resourcedefinitions",
+			},
+			want: "id: " + id,
+		},
+		{
+			name: "get",
+			in: tools.ResourceQuery{
+				Type: "resourcedefinitions",
+				ID:   id,
+			},
+			want: "id: " + id,
+		},
+		{
+			name: "selector match",
+			in: tools.ResourceQuery{
+				Type:     "resourcedefinitions",
+				Selector: "a=b",
+			},
+			want: "id: " + id,
+		},
+		{
+			name: "selector miss",
+			in: tools.ResourceQuery{
+				Type:     "resourcedefinitions",
+				Selector: "a=c",
+			},
+		},
+		{
+			name: "empty namespace",
+			in: tools.ResourceQuery{
+				Type:      "resourcedefinitions",
+				Namespace: "other",
+			},
+		},
+		{
+			name: "bad selector",
+			in: tools.ResourceQuery{
+				Type:     "resourcedefinitions",
+				Selector: "a in (b",
+			},
+			wantErr: true,
+		},
+		{
+			name: "missing id",
+			in: tools.ResourceQuery{
+				Type: "resourcedefinitions",
+				ID:   "nope",
+			},
+			wantErr: true,
+		},
+		{
+			name: "unknown type",
+			in: tools.ResourceQuery{
+				Type: "nope",
+			},
+			wantErr: true,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			out, err := tools.GetResources(context.Background(), st, tc.in)

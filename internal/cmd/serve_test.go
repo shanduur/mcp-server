@@ -15,14 +15,36 @@ func TestCheckListen(t *testing.T) {
 		addr, token string
 		ok          bool
 	}{
-		{addr: "127.0.0.1:8080", ok: true},
-		{addr: "[::1]:8080", ok: true},
-		{addr: "localhost:8080", ok: true},
-		{addr: ":8080"},
-		{addr: "0.0.0.0:8080"},
-		{addr: "10.0.0.1:8080"},
-		{addr: "0.0.0.0:8080", token: "secret", ok: true},
-		{addr: "bad", token: "secret"},
+		{
+			addr: "127.0.0.1:8080",
+			ok:   true,
+		},
+		{
+			addr: "[::1]:8080",
+			ok:   true,
+		},
+		{
+			addr: "localhost:8080",
+			ok:   true,
+		},
+		{
+			addr: ":8080",
+		},
+		{
+			addr: "0.0.0.0:8080",
+		},
+		{
+			addr: "10.0.0.1:8080",
+		},
+		{
+			addr:  "0.0.0.0:8080",
+			token: "secret",
+			ok:    true,
+		},
+		{
+			addr:  "bad",
+			token: "secret",
+		},
 	} {
 		if err := cmd.CheckListen(tc.addr, tc.token); (err == nil) != tc.ok {
 			t.Errorf("CheckListen(%q, %q) = %v, want ok=%v", tc.addr, tc.token, err, tc.ok)

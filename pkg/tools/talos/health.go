@@ -40,7 +40,7 @@ func talosHealth(b backends) tools.Tool[talosHealthInput] {
 				OpenWorldHint:   new(false),
 			},
 			InputSchema: tools.InputSchema[talosHealthInput](func(props map[string]*jsonschema.Schema) {
-				targetSchema(props)
+				b.targetSchema(props)
 				singleNode(props)
 				bounds(props["timeout_seconds"], 60, 1, 600)
 			}),

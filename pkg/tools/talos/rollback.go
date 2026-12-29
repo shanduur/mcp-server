@@ -31,7 +31,7 @@ func talosRollback(b backends) tools.Tool[talosRollbackInput] {
 				OpenWorldHint:   new(false),
 			},
 			InputSchema: tools.InputSchema[talosRollbackInput](func(props map[string]*jsonschema.Schema) {
-				targetSchema(props)
+				b.targetSchema(props)
 				singleNode(props)
 			}),
 		},

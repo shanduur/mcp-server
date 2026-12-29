@@ -33,7 +33,7 @@ func talosServiceControl(b backends) tools.Tool[talosServiceControlInput] {
 				OpenWorldHint:   new(false),
 			},
 			InputSchema: tools.InputSchema[talosServiceControlInput](func(props map[string]*jsonschema.Schema) {
-				targetSchema(props)
+				b.targetSchema(props)
 				props["action"].Enum = []any{"start", "stop", "restart"}
 			}),
 		},

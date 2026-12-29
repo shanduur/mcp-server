@@ -27,7 +27,7 @@ func talosEtcdAlarmDisarm(b backends) tools.Tool[talosTarget] {
 				OpenWorldHint:   new(false),
 			},
 			InputSchema: tools.InputSchema[talosTarget](func(props map[string]*jsonschema.Schema) {
-				targetSchema(props)
+				b.targetSchema(props)
 				singleNode(props)
 			}),
 		},

@@ -41,7 +41,7 @@ func talosApplyConfig(b backends) tools.Tool[talosApplyConfigInput] {
 				OpenWorldHint:   new(false),
 			},
 			InputSchema: tools.InputSchema[talosApplyConfigInput](func(props map[string]*jsonschema.Schema) {
-				targetSchema(props)
+				b.targetSchema(props)
 				enum(props["mode"], "auto", "no-reboot", "staged", "try")
 				bounds(props["try_timeout_seconds"], 60, 1, 3600)
 			}),

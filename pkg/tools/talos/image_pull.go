@@ -36,7 +36,7 @@ func talosImagePull(b backends) tools.Tool[talosImagePullInput] {
 				OpenWorldHint:   new(true),
 			},
 			InputSchema: tools.InputSchema[talosImagePullInput](func(props map[string]*jsonschema.Schema) {
-				targetSchema(props)
+				b.targetSchema(props)
 				imageNamespaces(props)
 			}),
 		},

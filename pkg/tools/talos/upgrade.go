@@ -38,7 +38,7 @@ func talosUpgrade(b backends) tools.Tool[talosUpgradeInput] {
 				OpenWorldHint:   new(false),
 			},
 			InputSchema: tools.InputSchema[talosUpgradeInput](func(props map[string]*jsonschema.Schema) {
-				targetSchema(props)
+				b.targetSchema(props)
 				singleNode(props)
 			}),
 		},

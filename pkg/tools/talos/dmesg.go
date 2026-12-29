@@ -32,7 +32,7 @@ func talosDmesg(b backends) tools.Tool[talosDmesgInput] {
 				OpenWorldHint:   new(false),
 			},
 			InputSchema: tools.InputSchema[talosDmesgInput](func(props map[string]*jsonschema.Schema) {
-				targetSchema(props)
+				b.targetSchema(props)
 				tailLines(props)
 			}),
 		},

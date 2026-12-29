@@ -30,7 +30,7 @@ func talosStatfs(b backends) tools.Tool[talosStatfsInput] {
 				IdempotentHint:  true,
 				OpenWorldHint:   new(false),
 			},
-			InputSchema: tools.InputSchema[talosStatfsInput](targetSchema),
+			InputSchema: tools.InputSchema[talosStatfsInput](b.targetSchema),
 		},
 		Handler: func(ctx context.Context, _ *mcp.CallToolRequest, in talosStatfsInput) (*mcp.CallToolResult, any, error) {
 			return b.eachNode(ctx, in.talosTarget, func(ctx context.Context, c *talosclient.Client) (string, error) {

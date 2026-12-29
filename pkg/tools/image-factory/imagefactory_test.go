@@ -106,9 +106,18 @@ func TestEditions(t *testing.T) {
 		server, edition string
 		enterprise      bool
 	}{
-		{server: "Image Factory v1.8.0", edition: `"standard"`},
-		{server: "Image Factory Enterprise v1.8.0", edition: `"enterprise"`, enterprise: true},
-		{server: "nginx"},
+		{
+			server:  "Image Factory v1.8.0",
+			edition: `"standard"`,
+		},
+		{
+			server:     "Image Factory Enterprise v1.8.0",
+			edition:    `"enterprise"`,
+			enterprise: true,
+		},
+		{
+			server: "nginx",
+		},
 	} {
 		t.Run(tc.server, func(t *testing.T) {
 			cs := connect(t, fakeFactory(t, tc.server))
@@ -146,17 +155,78 @@ func TestTools(t *testing.T) {
 		want    string
 		wantErr bool
 	}{
-		{tool: "factory_versions", want: "v1.11.0"},
-		{tool: "factory_extensions", args: map[string]any{"talos_version": "v1.11.0"}, want: "rpi_generic"},
-		{tool: "factory_extensions", args: map[string]any{"talos_version": "v0"}, wantErr: true},
-		{tool: "factory_schematic_get", args: map[string]any{"id": "abc"}, want: "quiet"},
-		{tool: "factory_schematic_get", args: map[string]any{"id": "nope"}, wantErr: true},
-		{tool: "factory_schematic_create", args: map[string]any{"schematic": "customization: {}"}, want: "/installer/abc:<talos_version>"},
-		{tool: "factory_schematic_create", args: map[string]any{"schematic": "bogus: 1"}, wantErr: true},
-		{tool: "factory_spdx", args: artifact, want: "/spdx/abc/v1.11.0/amd64"},
-		{tool: "factory_spdx", args: map[string]any{"schematic": "abc", "talos_version": "v1.11.0", "arch": "s390x"}, wantErr: true},
-		{tool: "factory_scan_report", args: artifact, want: "/scans/abc/v1.11.0/amd64/report.table"},
-		{tool: "factory_vex", args: map[string]any{"talos_version": "v1.11.0"}, want: "/vex/v1.11.0/vex.json"},
+		{
+			tool: "factory_versions",
+			want: "v1.11.0",
+		},
+		{
+			tool: "factory_extensions",
+			args: map[string]any{
+				"talos_version": "v1.11.0",
+			},
+			want: "rpi_generic",
+		},
+		{
+			tool: "factory_extensions",
+			args: map[string]any{
+				"talos_version": "v0",
+			},
+			wantErr: true,
+		},
+		{
+			tool: "factory_schematic_get",
+			args: map[string]any{
+				"id": "abc",
+			},
+			want: "quiet",
+		},
+		{
+			tool: "factory_schematic_get",
+			args: map[string]any{
+				"id": "nope",
+			},
+			wantErr: true,
+		},
+		{
+			tool: "factory_schematic_create",
+			args: map[string]any{
+				"schematic": "customization: {}",
+			},
+			want: "/installer/abc:<talos_version>",
+		},
+		{
+			tool: "factory_schematic_create",
+			args: map[string]any{
+				"schematic": "bogus: 1",
+			},
+			wantErr: true,
+		},
+		{
+			tool: "factory_spdx",
+			args: artifact,
+			want: "/spdx/abc/v1.11.0/amd64",
+		},
+		{
+			tool: "factory_spdx",
+			args: map[string]any{
+				"schematic":     "abc",
+				"talos_version": "v1.11.0",
+				"arch":          "s390x",
+			},
+			wantErr: true,
+		},
+		{
+			tool: "factory_scan_report",
+			args: artifact,
+			want: "/scans/abc/v1.11.0/amd64/report.table",
+		},
+		{
+			tool: "factory_vex",
+			args: map[string]any{
+				"talos_version": "v1.11.0",
+			},
+			want: "/vex/v1.11.0/vex.json",
+		},
 	} {
 		t.Run(tc.tool, func(t *testing.T) {
 			out, isErr := call(t, cs, tc.tool, tc.args)

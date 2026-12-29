@@ -13,7 +13,9 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -31,37 +33,58 @@ import (
 	"github.com/siderolabs/mcp-server/pkg/tools"
 )
 
-// NewClient creates a Talos client from the default talosconfig, optionally for a named context.
+// NewClients creates Talos clients for contexts of the default talosconfig, see [Backends.Direct].
 //
-// It returns a nil client when no usable talosconfig is found.
-func NewClient(ctx context.Context, contextName string) *talosclient.Client {
-	opts := []talosclient.OptionFunc{talosclient.WithDefaultConfig()}
+// No names select the current context. It returns no clients when a single context is not usable; with several
+// contexts that is an error, as the remaining ones would be used without the agent choosing them.
+func NewClients(ctx context.Context, contexts []string) (map[string]*talosclient.Client, error) {
+	if len(contexts) <= 1 {
+		opts := []talosclient.OptionFunc{talosclient.WithDefaultConfig()}
 
-	if contextName != "" {
-		opts = append(opts, talosclient.WithContextName(contextName))
+		if len(contexts) == 1 {
+			opts = append(opts, talosclient.WithContextName(contexts[0]))
+		}
+
+		c, err := talosclient.New(ctx, opts...)
+		if err != nil {
+			log.Printf("no usable talosconfig (%v), direct Talos access disabled", err)
+
+			return map[string]*talosclient.Client{}, nil //nolint:nilerr
+		}
+
+		return map[string]*talosclient.Client{"": c}, nil
 	}
 
-	c, err := talosclient.New(ctx, opts...)
-	if err != nil {
-		log.Printf("no usable talosconfig (%v), direct Talos access disabled", err)
+	clients := map[string]*talosclient.Client{}
 
-		return nil
+	for _, name := range contexts {
+		if name == "" || clients[name] != nil {
+			return nil, fmt.Errorf("empty or duplicate Talos context %q", name)
+		}
+
+		c, err := talosclient.New(ctx, talosclient.WithDefaultConfig(), talosclient.WithContextName(name))
+		if err != nil {
+			return nil, fmt.Errorf("Talos context %q: %w", name, err) //nolint:staticcheck
+		}
+
+		clients[name] = c
 	}
 
-	return c
+	return clients, nil
 }
 
 // Backends holds the available routes to Talos API; nil means disabled.
 type Backends struct {
 	// Omni routes requests through the Omni Talos API proxy.
 	Omni *client.Client
-	// Direct uses the local talosconfig.
-	Direct *talosclient.Client
+	// Direct uses the local talosconfig: clients by the context name which calls have to give,
+	// or a single one with an empty name when there is no choice.
+	Direct map[string]*talosclient.Client
 }
 
 type backends struct {
 	omni   *omniTalos
-	direct *talosclient.Client
+	direct map[string]*talosclient.Client
 }
 
 // omniTalos reaches Talos nodes through the Omni Talos API proxy.
@@ -94,13 +117,23 @@ func (o *omniTalos) config(ctx context.Context) (*clientconfig.Config, error) {
 }
 
 // client returns a Talos client for the target and a func to release it.
-func (b backends) client(ctx context.Context, cluster string) (*talosclient.Client, func(), error) {
-	if cluster == "" {
-		if b.direct == nil {
+func (b backends) client(ctx context.Context, t talosTarget) (*talosclient.Client, func(), error) {
+	if t.Cluster == "" {
+		if len(b.direct) == 0 {
 			return nil, nil, errors.New("direct Talos access is disabled; set cluster to route through Omni")
 		}
 
-		return b.direct, func() {}, nil
+		c, ok := b.direct[t.Context]
+		if !ok {
+			return nil, nil, fmt.Errorf("context must be one of %q", b.contexts())
+		}
+
+		return c, func() {}, nil
+	}
+
+	// a policy may have allowed the call because of either of them
+	if t.Context != "" {
+		return nil, nil, errors.New("cluster and context are mutually exclusive")
 	}
 
 	if b.omni == nil {
@@ -115,7 +148,7 @@ func (b backends) client(ctx context.Context, cluster string) (*talosclient.Clie
 	c, err := talosclient.New(ctx,
 		talosclient.WithConfig(cfg),
 		talosclient.WithServiceAccount(b.omni.key),
-		talosclient.WithCluster(cluster),
+		talosclient.WithCluster(t.Cluster),
 	)
 	if err != nil {
 		return nil, nil, err
@@ -124,8 +157,14 @@ func (b backends) client(ctx context.Context, cluster string) (*talosclient.Clie
 	return c, func() { c.Close() }, nil //nolint:errcheck
 }
 
+// contexts returns the talosconfig contexts to choose from.
+func (b backends) contexts() []string {
+	return slices.Sorted(maps.Keys(b.direct))
+}
+
 type talosTarget struct {
 	Cluster string   `json:"cluster,omitempty" jsonschema:"Omni cluster name: routes the request through Omni; omit to use the local talosconfig directly"`
+	Context string   `json:"context,omitempty" jsonschema:"talosconfig context to use; required unless the request is routed through Omni"`
 	Nodes   []string `json:"nodes" jsonschema:"target nodes: IPs/hostnames, or Omni machine IDs/node names when routed through Omni"`
 }
 
@@ -139,8 +178,16 @@ func tailLines(props map[string]*jsonschema.Schema) {
 	p.Maximum = new(float64(maxTailLines))
 }
 
-// targetSchema fixes the inferred schema of talosTarget.Nodes.
-func targetSchema(props map[string]*jsonschema.Schema) {
+// targetSchema fixes the inferred schema of talosTarget and directTarget.
+func (b backends) targetSchema(props map[string]*jsonschema.Schema) {
+	if len(b.direct) > 1 {
+		for _, name := range b.contexts() {
+			props["context"].Enum = append(props["context"].Enum, name)
+		}
+	} else {
+		delete(props, "context")
+	}
+
 	// a nil slice infers as ["null", "array"]
 	props["nodes"].Types = nil
 	props["nodes"].Type = "array"
@@ -157,7 +204,7 @@ func (b backends) eachNode(
 		return nil, nil, errors.New("at least one node is required")
 	}
 
-	c, release, err := b.client(ctx, t.Cluster)
+	c, release, err := b.client(ctx, t)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -320,9 +367,10 @@ func readEntries[T any](recv func() (T, error), render func(T) string) (string, 
 
 // directTarget is the target of tools which Omni does not proxy, as it manages these operations itself.
 type directTarget struct {
-	Nodes []string `json:"nodes" jsonschema:"target nodes: IPs or hostnames"`
+	Context string   `json:"context,omitempty" jsonschema:"talosconfig context to use; required"`
+	Nodes   []string `json:"nodes" jsonschema:"target nodes: IPs or hostnames"`
 }
 
 func (t directTarget) target() talosTarget {
-	return talosTarget{Nodes: t.Nodes}
+	return talosTarget{Context: t.Context, Nodes: t.Nodes}
 }

@@ -7,7 +7,7 @@
 | Backend | Enabled when |
 | ------- | ------------ |
 | Omni | `OMNI_ENDPOINT` and `OMNI_SERVICE_ACCOUNT_KEY` set |
-| Talos (direct) | usable talosconfig (`TALOSCONFIG` or `~/.talos/config`; `--talos-context` picks a context) |
+| Talos (direct) | usable talosconfig (`TALOSCONFIG` or `~/.talos/config`; `--talos-context` picks a context, repeat it to [let the agent choose](#choosing-a-cluster)) |
 | Image Factory | always (`--image-factory-url`, default `https://factory.talos.dev`; `IMAGE_FACTORY_TOKEN` is sent as a bearer token if set) |
 | Image Factory Enterprise | the factory identifies itself as Image Factory Enterprise at startup |
 
@@ -60,13 +60,29 @@ Talos tools take `nodes` and an optional `cluster`: with `cluster` the request i
 
 `MCP_DISABLED_TOOLS` (comma-separated names, e.g. `omni_kubeconfig,omni_template_sync`) removes tools from the server entirely; unknown names are ignored.
 
+### Choosing a cluster
+
+By default direct Talos calls use one context of the talosconfig, and the agent cannot pick another one.
+Repeat `--talos-context` to offer several:
+
+```sh
+siderolabs-mcp-server --talos-context dev --talos-context prod --policy policy.yaml
+```
+
+The Talos tools then have a `context` argument which lists these contexts.
+Direct calls have to set it, there is no default; it cannot be combined with `cluster`.
+Contexts of the talosconfig which are not passed to the server stay unreachable.
+
 ## Policy
 
 `--policy <file>` restricts tool calls.
 Rules are evaluated in order: the first rule whose `tools` glob matches and whose optional `when` [CEL](https://cel.dev) condition holds decides.
 Calls matching no rule are denied, and tools no rule can ever allow are hidden from the tool list.
 Conditions see `tool` (string) and `args` (the call arguments).
+The arguments are those of the tool's input schema, e.g. `cluster`, `context`, `nodes`, `type`, `action` or `dry_run`;
+the ones the agent leaves out are missing from `args`.
 A condition that fails to evaluate, like one reading a missing argument (guard with `has(args.x)`), never allows a call, and denies it for a `deny` rule.
+A `deny` rule may have a `reason`, which the agent gets with the denial.
 
 ```yaml
 rules:
@@ -93,6 +109,40 @@ and lists the allowed Talos tools by name.
 > [!WARNING]
 > A `talos_*` glob in a custom policy also allows the tools which change nodes, including ones added in later versions.
 > List the tools by name to keep a policy read-only.
+
+### Different rules per cluster
+
+Conditions on `context` (direct access) and `cluster` (through Omni) give each cluster its own rules.
+This policy allows everything on dev, and only reads on prod:
+
+```yaml
+rules:
+  - tools: ["talos_*"]
+    when: has(args.context) && args.context == "dev"
+    action: allow
+  - tools: ["talos_*"]
+    when: has(args.cluster) && args.cluster == "dev"
+    action: allow
+  - tools: [talos_get, talos_logs, talos_dmesg, talos_version, talos_services, talos_health]
+    when: >-
+      (has(args.context) && args.context == "prod") ||
+      (has(args.cluster) && args.cluster == "prod")
+    action: allow
+  - tools: ["talos_*"]
+    action: deny
+    reason: dev allows all Talos tools, prod only reads; ask the user to make changes in prod
+```
+
+The agent does not see the policy, only the tools it may be able to call and the denials,
+so use `reason` to tell it what is allowed instead.
+
+> [!WARNING]
+> A rule without a condition on `context` or `cluster` applies to every cluster the server can reach.
+> That includes the built-in policy, which allows its Talos tools on all contexts passed with `--talos-context`.
+
+The policy is enforced by the server, which still holds the credentials of all its contexts.
+For a stronger separation use a talosconfig with the `os:reader` role for prod,
+or run one server per environment, each with its own `--talos-context` and `--policy`.
 
 ## Usage
 

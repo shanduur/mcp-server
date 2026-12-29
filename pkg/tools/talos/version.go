@@ -24,7 +24,7 @@ func talosVersion(b backends) tools.Tool[talosTarget] {
 				IdempotentHint:  true,
 				OpenWorldHint:   new(false),
 			},
-			InputSchema: tools.InputSchema[talosTarget](targetSchema),
+			InputSchema: tools.InputSchema[talosTarget](b.targetSchema),
 		},
 		Handler: func(ctx context.Context, _ *mcp.CallToolRequest, in talosTarget) (*mcp.CallToolResult, any, error) {
 			return b.eachNode(ctx, in, func(ctx context.Context, c *talosclient.Client) (string, error) {

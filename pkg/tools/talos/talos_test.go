@@ -77,9 +77,25 @@ func TestDisabledBackends(t *testing.T) {
 		args map[string]any
 		want string
 	}{
-		{args: map[string]any{"nodes": []string{"10.5.0.2"}}, want: "direct Talos access is disabled"},
-		{args: map[string]any{"nodes": []string{"10.5.0.2"}, "cluster": "dev"}, want: "Omni access is disabled"},
-		{args: map[string]any{"nodes": []string{}}, want: "nodes"},
+		{
+			args: map[string]any{
+				"nodes": []string{"10.5.0.2"},
+			},
+			want: "direct Talos access is disabled",
+		},
+		{
+			args: map[string]any{
+				"nodes":   []string{"10.5.0.2"},
+				"cluster": "dev",
+			},
+			want: "Omni access is disabled",
+		},
+		{
+			args: map[string]any{
+				"nodes": []string{},
+			},
+			want: "nodes",
+		},
 	} {
 		out, isErr := call(t, cs, "talos_version", tc.args)
 		if !isErr || !strings.Contains(out, tc.want) {
@@ -100,33 +116,145 @@ func TestUnreachableNode(t *testing.T) {
 
 	t.Cleanup(func() { c.Close() }) //nolint:errcheck
 
-	cs := connect(t, talos.Backends{Direct: c})
+	cs := connect(t, talos.Backends{Direct: single(c)})
 	nodes := []string{"10.5.0.2", "10.5.0.3"}
 
 	for _, tc := range []struct {
 		args map[string]any
 		tool string
 	}{
-		{tool: "talos_version", args: map[string]any{"nodes": nodes}},
-		{tool: "talos_get", args: map[string]any{"nodes": nodes, "type": "members"}},
-		{tool: "talos_logs", args: map[string]any{"nodes": nodes, "service": "kubelet"}},
-		{tool: "talos_dmesg", args: map[string]any{"nodes": nodes}},
-		{tool: "talos_containers", args: map[string]any{"nodes": nodes}},
-		{tool: "talos_services", args: map[string]any{"nodes": nodes}},
-		{tool: "talos_etcd", args: map[string]any{"nodes": nodes}},
-		{tool: "talos_events", args: map[string]any{"nodes": nodes}},
-		{tool: "talos_processes", args: map[string]any{"nodes": nodes}},
-		{tool: "talos_netstat", args: map[string]any{"nodes": nodes}},
-		{tool: "talos_du", args: map[string]any{"nodes": nodes, "path": "/"}},
-		{tool: "talos_ls", args: map[string]any{"nodes": nodes, "path": "/"}},
-		{tool: "talos_stats", args: map[string]any{"nodes": nodes}},
-		{tool: "talos_images", args: map[string]any{"nodes": nodes}},
-		{tool: "talos_statfs", args: map[string]any{"nodes": nodes, "path": "/"}},
-		{tool: "talos_read", args: map[string]any{"nodes": nodes, "path": "/etc/os-release"}},
-		{tool: "talos_pcap", args: map[string]any{"nodes": nodes, "interface": "eth0"}},
-		{tool: "talos_service_control", args: map[string]any{"nodes": nodes, "service": "kubelet", "action": "restart"}},
-		{tool: "talos_image_pull", args: map[string]any{"nodes": nodes, "image": "pause:3"}},
-		{tool: "talos_apply_config", args: map[string]any{"nodes": nodes, "config": "a: b", "dry_run": true}},
+		{
+			tool: "talos_version",
+			args: map[string]any{
+				"nodes": nodes,
+			},
+		},
+		{
+			tool: "talos_get",
+			args: map[string]any{
+				"nodes": nodes,
+				"type":  "members",
+			},
+		},
+		{
+			tool: "talos_logs",
+			args: map[string]any{
+				"nodes":   nodes,
+				"service": "kubelet",
+			},
+		},
+		{
+			tool: "talos_dmesg",
+			args: map[string]any{
+				"nodes": nodes,
+			},
+		},
+		{
+			tool: "talos_containers",
+			args: map[string]any{
+				"nodes": nodes,
+			},
+		},
+		{
+			tool: "talos_services",
+			args: map[string]any{
+				"nodes": nodes,
+			},
+		},
+		{
+			tool: "talos_etcd",
+			args: map[string]any{
+				"nodes": nodes,
+			},
+		},
+		{
+			tool: "talos_events",
+			args: map[string]any{
+				"nodes": nodes,
+			},
+		},
+		{
+			tool: "talos_processes",
+			args: map[string]any{
+				"nodes": nodes,
+			},
+		},
+		{
+			tool: "talos_netstat",
+			args: map[string]any{
+				"nodes": nodes,
+			},
+		},
+		{
+			tool: "talos_du",
+			args: map[string]any{
+				"nodes": nodes,
+				"path":  "/",
+			},
+		},
+		{
+			tool: "talos_ls",
+			args: map[string]any{
+				"nodes": nodes,
+				"path":  "/",
+			},
+		},
+		{
+			tool: "talos_stats",
+			args: map[string]any{
+				"nodes": nodes,
+			},
+		},
+		{
+			tool: "talos_images",
+			args: map[string]any{
+				"nodes": nodes,
+			},
+		},
+		{
+			tool: "talos_statfs",
+			args: map[string]any{
+				"nodes": nodes,
+				"path":  "/",
+			},
+		},
+		{
+			tool: "talos_read",
+			args: map[string]any{
+				"nodes": nodes,
+				"path":  "/etc/os-release",
+			},
+		},
+		{
+			tool: "talos_pcap",
+			args: map[string]any{
+				"nodes":     nodes,
+				"interface": "eth0",
+			},
+		},
+		{
+			tool: "talos_service_control",
+			args: map[string]any{
+				"nodes":   nodes,
+				"service": "kubelet",
+				"action":  "restart",
+			},
+		},
+		{
+			tool: "talos_image_pull",
+			args: map[string]any{
+				"nodes": nodes,
+				"image": "pause:3",
+			},
+		},
+		{
+			tool: "talos_apply_config",
+			args: map[string]any{
+				"nodes":   nodes,
+				"config":  "a: b",
+				"dry_run": true,
+			},
+		},
 	} {
 		t.Run(tc.tool, func(t *testing.T) {
 			out, isErr := call(t, cs, tc.tool, tc.args)
@@ -138,6 +266,110 @@ func TestUnreachableNode(t *testing.T) {
 				if !strings.Contains(out, "--- node "+node+" ---\nerror: ") {
 					t.Errorf("%s output lacks error for node %s: %q", tc.tool, node, out)
 				}
+			}
+		})
+	}
+}
+
+// single is the direct backend without a choice of contexts.
+func single(c *talosclient.Client) map[string]*talosclient.Client {
+	return map[string]*talosclient.Client{"": c}
+}
+
+func TestContexts(t *testing.T) {
+	broken, err := talosclient.New(t.Context(),
+		talosclient.WithEndpoints("127.0.0.1:1"),
+		talosclient.WithTLSConfig(&tls.Config{InsecureSkipVerify: true}), //nolint:gosec
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { broken.Close() }) //nolint:errcheck
+
+	several := connect(t, talos.Backends{Direct: map[string]*talosclient.Client{"dev": fakeNode(t), "prod": broken}})
+	one := connect(t, talos.Backends{Direct: single(fakeNode(t))})
+
+	for _, tc := range []struct {
+		cs      *mcp.ClientSession
+		args    map[string]any
+		name    string
+		tool    string
+		want    string
+		wantErr bool
+	}{
+		{
+			name: "chosen",
+			cs:   several,
+			tool: "talos_version",
+			args: map[string]any{
+				"context": "dev",
+			},
+			want: "v1.15.0",
+		},
+		{
+			name: "other",
+			cs:   several,
+			tool: "talos_version",
+			args: map[string]any{
+				"context": "prod",
+			},
+			want: "error: ",
+		},
+		{
+			name: "direct only tool",
+			cs:   several,
+			tool: "talos_rollback",
+			args: map[string]any{
+				"context": "dev",
+			},
+			want: "rolled back",
+		},
+		{
+			name:    "missing",
+			cs:      several,
+			tool:    "talos_version",
+			want:    `context must be one of ["dev" "prod"]`,
+			wantErr: true,
+		},
+		{
+			name: "unknown",
+			cs:   several,
+			tool: "talos_version",
+			args: map[string]any{
+				"context": "staging",
+			},
+			want:    "enum",
+			wantErr: true,
+		},
+		{
+			name: "with cluster",
+			cs:   several,
+			tool: "talos_version",
+			args: map[string]any{
+				"context": "prod",
+				"cluster": "dev",
+			},
+			want:    "mutually exclusive",
+			wantErr: true,
+		},
+		{
+			name: "no choice",
+			cs:   one,
+			tool: "talos_version",
+			args: map[string]any{
+				"context": "dev",
+			},
+			want:    "context",
+			wantErr: true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			args := map[string]any{"nodes": []string{"a"}}
+			maps.Copy(args, tc.args)
+
+			if out, isErr := call(t, tc.cs, tc.tool, args); isErr != tc.wantErr || !strings.Contains(out, tc.want) {
+				t.Errorf("got %q (error %v), want %q (error %v)", out, isErr, tc.want, tc.wantErr)
 			}
 		})
 	}
@@ -209,101 +441,419 @@ func fakeNode(t *testing.T) *talosclient.Client {
 	return c
 }
 
-func TestTools(t *testing.T) {
+func TestTools(t *testing.T) { //nolint:maintidx
 	t.Parallel()
 
-	cs := connect(t, talos.Backends{Direct: fakeNode(t)})
+	cs := connect(t, talos.Backends{Direct: single(fakeNode(t))})
 
 	for _, tc := range []struct {
 		args map[string]any
 		tool string
 		want string
 	}{
-		{tool: "talos_version", want: "v1.15.0"},
-		{tool: "talos_logs", args: map[string]any{"service": "kubelet"}, want: `system CONTAINERD kubelet 200`},
-		{tool: "talos_logs", args: map[string]any{"service": "kube-system/pod:app", "namespace": "cri", "tail_lines": 5}, want: `k8s.io CRI kube-system/pod:app 5`},
-		{tool: "talos_logs", args: map[string]any{"service": "app", "namespace": "taloscontainers"}, want: `taloscontainers CONTAINERD app 200`},
-		{tool: "talos_containers", args: map[string]any{}, want: `"id":"system/CONTAINERD"`},
-		{tool: "talos_containers", args: map[string]any{"namespace": "cri"}, want: `"id":"k8s.io/CRI"`},
-		{tool: "talos_services", args: map[string]any{}, want: `"id":"etcd"`},
-		{tool: "talos_etcd", args: map[string]any{}, want: `"dbSize":"42"`},
-		{tool: "talos_etcd", args: map[string]any{"query": "members"}, want: `"hostname":"cp-1"`},
-		{tool: "talos_etcd", args: map[string]any{"query": "alarms"}, want: `"alarm":"NOSPACE"`},
-		{tool: "talos_health", args: map[string]any{}, want: `waiting 1m0s
+		{
+			tool: "talos_version",
+			want: "v1.15.0",
+		},
+		{
+			tool: "talos_logs",
+			args: map[string]any{
+				"service": "kubelet",
+			},
+			want: `system CONTAINERD kubelet 200`,
+		},
+		{
+			tool: "talos_logs",
+			args: map[string]any{
+				"service":    "kube-system/pod:app",
+				"namespace":  "cri",
+				"tail_lines": 5,
+			},
+			want: `k8s.io CRI kube-system/pod:app 5`,
+		},
+		{
+			tool: "talos_logs",
+			args: map[string]any{
+				"service":   "app",
+				"namespace": "taloscontainers",
+			},
+			want: `taloscontainers CONTAINERD app 200`,
+		},
+		{
+			tool: "talos_containers",
+			args: map[string]any{},
+			want: `"id":"system/CONTAINERD"`,
+		},
+		{
+			tool: "talos_containers",
+			args: map[string]any{
+				"namespace": "cri",
+			},
+			want: `"id":"k8s.io/CRI"`,
+		},
+		{
+			tool: "talos_services",
+			args: map[string]any{},
+			want: `"id":"etcd"`,
+		},
+		{
+			tool: "talos_etcd",
+			args: map[string]any{},
+			want: `"dbSize":"42"`,
+		},
+		{
+			tool: "talos_etcd",
+			args: map[string]any{
+				"query": "members",
+			},
+			want: `"hostname":"cp-1"`,
+		},
+		{
+			tool: "talos_etcd",
+			args: map[string]any{
+				"query": "alarms",
+			},
+			want: `"alarm":"NOSPACE"`,
+		},
+		{
+			tool: "talos_health",
+			args: map[string]any{},
+			want: `waiting 1m0s
 healthy
-`},
-		{tool: "talos_health", args: map[string]any{"timeout_seconds": 2}, want: "desc = no\nstopped: "},
-		{tool: "talos_health", args: map[string]any{"timeout_seconds": 1}, want: `waiting 1s
-error: `},
-		{tool: "talos_events", args: map[string]any{}, want: `2026-12-29T00:00:00Z machine.ServiceStateEvent actor="me" {"service":"kubelet"`},
-		{tool: "talos_events", args: map[string]any{"tail_events": 1}, want: `service":"kubelet"`},
-		{tool: "talos_processes", args: map[string]any{}, want: `COMMAND
+`,
+		},
+		{
+			tool: "talos_health",
+			args: map[string]any{
+				"timeout_seconds": 2,
+			},
+			want: "desc = no\nstopped: ",
+		},
+		{
+			tool: "talos_health",
+			args: map[string]any{
+				"timeout_seconds": 1,
+			},
+			want: `waiting 1s
+error: `,
+		},
+		{
+			tool: "talos_events",
+			args: map[string]any{},
+			want: `2026-12-29T00:00:00Z machine.ServiceStateEvent actor="me" {"service":"kubelet"`,
+		},
+		{
+			tool: "talos_events",
+			args: map[string]any{
+				"tail_events": 1,
+			},
+			want: `service":"kubelet"`,
+		},
+		{
+			tool: "talos_processes",
+			args: map[string]any{},
+			want: `COMMAND
 2 0  0 1.00 200 /bin/big
 1 0  0 9.00 100 init --flag
-`},
-		{tool: "talos_processes", args: map[string]any{"sort": "cpu", "limit": 1}, want: `COMMAND
+`,
+		},
+		{
+			tool: "talos_processes",
+			args: map[string]any{
+				"sort":  "cpu",
+				"limit": 1,
+			},
+			want: `COMMAND
 1 0  0 9.00 100 init --flag
-`},
-		{tool: "talos_netstat", args: map[string]any{}, want: `tcp6 [::1]:50000 [::]:0 LISTEN 7/apid ALL-false
-`},
-		{tool: "talos_netstat", args: map[string]any{"filter": "listening", "pods": true}, want: `LISTENING-true
-`},
-		{tool: "talos_du", args: map[string]any{"path": "/var"}, want: `2 /var false
-`},
-		{tool: "talos_du", args: map[string]any{"path": "/var", "depth": 0, "all": true}, want: `1 /var true
-`},
-		{tool: "talos_ls", args: map[string]any{"path": "/var"}, want: `-rw-r--r-- 0:0 1 1970-01-01T00:00:00Z /var false 1
-`},
-		{tool: "talos_ls", args: map[string]any{"path": "/var", "depth": 3}, want: `/var true 3
-`},
-		{tool: "talos_ls", args: map[string]any{"path": "/many"}, want: `... truncated at 1000 entries
-`},
-		{tool: "talos_stats", args: map[string]any{}, want: `ID
+`,
+		},
+		{
+			tool: "talos_netstat",
+			args: map[string]any{},
+			want: `tcp6 [::1]:50000 [::]:0 LISTEN 7/apid ALL-false
+`,
+		},
+		{
+			tool: "talos_netstat",
+			args: map[string]any{
+				"filter": "listening",
+				"pods":   true,
+			},
+			want: `LISTENING-true
+`,
+		},
+		{
+			tool: "talos_du",
+			args: map[string]any{
+				"path": "/var",
+			},
+			want: `2 /var false
+`,
+		},
+		{
+			tool: "talos_du",
+			args: map[string]any{
+				"path":  "/var",
+				"depth": 0,
+				"all":   true,
+			},
+			want: `1 /var true
+`,
+		},
+		{
+			tool: "talos_ls",
+			args: map[string]any{
+				"path": "/var",
+			},
+			want: `-rw-r--r-- 0:0 1 1970-01-01T00:00:00Z /var false 1
+`,
+		},
+		{
+			tool: "talos_ls",
+			args: map[string]any{
+				"path":  "/var",
+				"depth": 3,
+			},
+			want: `/var true 3
+`,
+		},
+		{
+			tool: "talos_ls",
+			args: map[string]any{
+				"path": "/many",
+			},
+			want: `... truncated at 1000 entries
+`,
+		},
+		{
+			tool: "talos_stats",
+			args: map[string]any{},
+			want: `ID
 20 7 big
 10 9 system/CONTAINERD
-`},
-		{tool: "talos_stats", args: map[string]any{"namespace": "cri"}, want: `k8s.io/CRI`},
-		{tool: "talos_images", args: map[string]any{}, want: `CRI/NS_CRI sha256:abc size=5`},
-		{tool: "talos_images", args: map[string]any{"namespace": "system"}, want: `CRI/NS_SYSTEM`},
-		{tool: "talos_images", args: map[string]any{"namespace": "inmem"}, want: `CONTAINERD/NS_SYSTEM`},
-		{tool: "talos_images", args: map[string]any{"namespace": "taloscontainers"}, want: `CONTAINERD/NS_TALOSCONTAINERS`},
-		{tool: "talos_statfs", args: map[string]any{"path": "/var"}, want: `"size":"4"`},
-		{tool: "talos_read", args: map[string]any{"path": "/etc/os-release"}, want: `contents of /etc/os-release`},
-		{tool: "talos_read", args: map[string]any{"path": "/etc/os-release", "max_bytes": 8}, want: `contents
+`,
+		},
+		{
+			tool: "talos_stats",
+			args: map[string]any{
+				"namespace": "cri",
+			},
+			want: `k8s.io/CRI`,
+		},
+		{
+			tool: "talos_images",
+			args: map[string]any{},
+			want: `CRI/NS_CRI sha256:abc size=5`,
+		},
+		{
+			tool: "talos_images",
+			args: map[string]any{
+				"namespace": "system",
+			},
+			want: `CRI/NS_SYSTEM`,
+		},
+		{
+			tool: "talos_images",
+			args: map[string]any{
+				"namespace": "inmem",
+			},
+			want: `CONTAINERD/NS_SYSTEM`,
+		},
+		{
+			tool: "talos_images",
+			args: map[string]any{
+				"namespace": "taloscontainers",
+			},
+			want: `CONTAINERD/NS_TALOSCONTAINERS`,
+		},
+		{
+			tool: "talos_statfs",
+			args: map[string]any{
+				"path": "/var",
+			},
+			want: `"size":"4"`,
+		},
+		{
+			tool: "talos_read",
+			args: map[string]any{
+				"path": "/etc/os-release",
+			},
+			want: `contents of /etc/os-release`,
+		},
+		{
+			tool: "talos_read",
+			args: map[string]any{
+				"path":      "/etc/os-release",
+				"max_bytes": 8,
+			},
+			want: `contents
 ... truncated at 8 bytes
-`},
-		{tool: "talos_read", args: map[string]any{"path": "/bin/\x00"}, want: `error: not a text file`},
-		{tool: "talos_pcap", args: map[string]any{"interface": "eth0", "duration_seconds": 1}, want: `len=60 10.0.0.1->10.0.0.2 ports 1234->443 flags=SYN Ethernet/IPv4/TCP
-`},
-		{tool: "talos_pcap", args: map[string]any{"interface": "api", "duration_seconds": 1}, want: `no packets captured
-`},
-		{tool: "talos_pcap", args: map[string]any{"interface": "api", "max_packets": 1, "bpf_filter": "{ 0x6, 0, 0, 0x00040000 },\n"}, want: `ports 1234->50000 flags=SYN`},
-		{tool: "talos_service_control", args: map[string]any{"service": "kubelet", "action": "start"}, want: `"resp":"start kubelet"`},
-		{tool: "talos_service_control", args: map[string]any{"service": "kubelet", "action": "stop"}, want: `"resp":"stop kubelet"`},
-		{tool: "talos_service_control", args: map[string]any{"service": "kubelet", "action": "restart"}, want: `"resp":"restart kubelet"`},
-		{tool: "talos_reboot", args: map[string]any{}, want: `"actorId":"DEFAULT"`},
-		{tool: "talos_reboot", args: map[string]any{"mode": "powercycle"}, want: `"actorId":"POWERCYCLE"`},
-		{tool: "talos_reboot", args: map[string]any{"mode": "force"}, want: `"actorId":"FORCE"`},
-		{tool: "talos_etcd_defrag", args: map[string]any{}, want: `defragmented
-`},
-		{tool: "talos_etcd_alarm_disarm", args: map[string]any{}, want: `"alarm":"NOSPACE"`},
-		{tool: "talos_image_pull", args: map[string]any{"image": "pause:3"}, want: `pulled NS_CRI/pause:3
-`},
-		{tool: "talos_image_pull", args: map[string]any{"image": "pause:3", "namespace": "system"}, want: `pulled NS_SYSTEM/pause:3
-`},
-		{tool: "talos_image_pull", args: map[string]any{"image": "missing"}, want: `error: the pull ended without an image name`},
-		{tool: "talos_apply_config", args: map[string]any{"config": "a: b", "dry_run": true}, want: `warning: careful
+`,
+		},
+		{
+			tool: "talos_read",
+			args: map[string]any{
+				"path": "/bin/\x00",
+			},
+			want: `error: not a text file`,
+		},
+		{
+			tool: "talos_pcap",
+			args: map[string]any{
+				"interface":        "eth0",
+				"duration_seconds": 1,
+			},
+			want: `len=60 10.0.0.1->10.0.0.2 ports 1234->443 flags=SYN Ethernet/IPv4/TCP
+`,
+		},
+		{
+			tool: "talos_pcap",
+			args: map[string]any{
+				"interface":        "api",
+				"duration_seconds": 1,
+			},
+			want: `no packets captured
+`,
+		},
+		{
+			tool: "talos_pcap",
+			args: map[string]any{
+				"interface":   "api",
+				"max_packets": 1,
+				"bpf_filter":  "{ 0x6, 0, 0, 0x00040000 },\n",
+			},
+			want: `ports 1234->50000 flags=SYN`,
+		},
+		{
+			tool: "talos_service_control",
+			args: map[string]any{
+				"service": "kubelet",
+				"action":  "start",
+			},
+			want: `"resp":"start kubelet"`,
+		},
+		{
+			tool: "talos_service_control",
+			args: map[string]any{
+				"service": "kubelet",
+				"action":  "stop",
+			},
+			want: `"resp":"stop kubelet"`,
+		},
+		{
+			tool: "talos_service_control",
+			args: map[string]any{
+				"service": "kubelet",
+				"action":  "restart",
+			},
+			want: `"resp":"restart kubelet"`,
+		},
+		{
+			tool: "talos_reboot",
+			args: map[string]any{},
+			want: `"actorId":"DEFAULT"`,
+		},
+		{
+			tool: "talos_reboot",
+			args: map[string]any{
+				"mode": "powercycle",
+			},
+			want: `"actorId":"POWERCYCLE"`,
+		},
+		{
+			tool: "talos_reboot",
+			args: map[string]any{
+				"mode": "force",
+			},
+			want: `"actorId":"FORCE"`,
+		},
+		{
+			tool: "talos_etcd_defrag",
+			args: map[string]any{},
+			want: `defragmented
+`,
+		},
+		{
+			tool: "talos_etcd_alarm_disarm",
+			args: map[string]any{},
+			want: `"alarm":"NOSPACE"`,
+		},
+		{
+			tool: "talos_image_pull",
+			args: map[string]any{
+				"image": "pause:3",
+			},
+			want: `pulled NS_CRI/pause:3
+`,
+		},
+		{
+			tool: "talos_image_pull",
+			args: map[string]any{
+				"image":     "pause:3",
+				"namespace": "system",
+			},
+			want: `pulled NS_SYSTEM/pause:3
+`,
+		},
+		{
+			tool: "talos_image_pull",
+			args: map[string]any{
+				"image": "missing",
+			},
+			want: `error: the pull ended without an image name`,
+		},
+		{
+			tool: "talos_apply_config",
+			args: map[string]any{
+				"config":  "a: b",
+				"dry_run": true,
+			},
+			want: `warning: careful
 a: b AUTO true 1m0s
-`},
-		{tool: "talos_apply_config", args: map[string]any{"config": "a: b", "dry_run": false, "mode": "no-reboot"}, want: `a: b NO_REBOOT false`},
-		{tool: "talos_apply_config", args: map[string]any{"config": "a: b", "dry_run": false, "mode": "try", "try_timeout_seconds": 5}, want: `a: b TRY false 5s`},
-		{tool: "talos_upgrade", args: map[string]any{"image": "installer:v2"}, want: `installing NS_SYSTEM/installer:v2
-installed, reboot`},
-		{tool: "talos_upgrade", args: map[string]any{"image": "broken"}, want: `installing NS_SYSTEM/broken
+`,
+		},
+		{
+			tool: "talos_apply_config",
+			args: map[string]any{
+				"config":  "a: b",
+				"dry_run": false,
+				"mode":    "no-reboot",
+			},
+			want: `a: b NO_REBOOT false`,
+		},
+		{
+			tool: "talos_apply_config",
+			args: map[string]any{
+				"config":              "a: b",
+				"dry_run":             false,
+				"mode":                "try",
+				"try_timeout_seconds": 5,
+			},
+			want: `a: b TRY false 5s`,
+		},
+		{
+			tool: "talos_upgrade",
+			args: map[string]any{
+				"image": "installer:v2",
+			},
+			want: `installing NS_SYSTEM/installer:v2
+installed, reboot`,
+		},
+		{
+			tool: "talos_upgrade",
+			args: map[string]any{
+				"image": "broken",
+			},
+			want: `installing NS_SYSTEM/broken
 error: the installer failed with exit code 3
-`},
-		{tool: "talos_rollback", args: map[string]any{}, want: `rolled back, rebooting
-`},
+`,
+		},
+		{
+			tool: "talos_rollback",
+			args: map[string]any{},
+			want: `rolled back, rebooting
+`,
+		},
 	} {
 		t.Run(tc.tool+"/"+tc.want, func(t *testing.T) {
 			t.Parallel()
@@ -378,7 +928,7 @@ func (fakeCluster) HealthCheck(req *cluster.HealthCheckRequest, stream grpc.Serv
 }
 
 func TestSingleNode(t *testing.T) {
-	cs := connect(t, talos.Backends{Direct: fakeNode(t)})
+	cs := connect(t, talos.Backends{Direct: single(fakeNode(t))})
 
 	for _, tool := range []string{
 		"talos_health",
@@ -535,7 +1085,7 @@ func (fakeMachine) PacketCapture(req *machine.PacketCaptureRequest, stream grpc.
 }
 
 func TestInvalidBPF(t *testing.T) {
-	out, isErr := call(t, connect(t, talos.Backends{Direct: fakeNode(t)}), "talos_pcap",
+	out, isErr := call(t, connect(t, talos.Backends{Direct: single(fakeNode(t))}), "talos_pcap",
 		map[string]any{"nodes": []string{"a"}, "interface": "eth0", "bpf_filter": "tcp port 80"})
 	if !isErr || !strings.Contains(out, "invalid BPF instruction") {
 		t.Errorf("BPF expression accepted: %q", out)
@@ -592,12 +1142,17 @@ func (fakeMachine) ApplyConfiguration(_ context.Context, req *machine.ApplyConfi
 
 // TestDirectOnly checks that tools which Omni does not proxy reject a cluster.
 func TestDirectOnly(t *testing.T) {
-	cs := connect(t, talos.Backends{Direct: fakeNode(t)})
+	cs := connect(t, talos.Backends{Direct: single(fakeNode(t))})
 
 	for tool, args := range map[string]map[string]any{
-		"talos_apply_config": {"config": "a: b", "dry_run": true},
-		"talos_rollback":     {},
-		"talos_upgrade":      {"image": "installer:v2"},
+		"talos_apply_config": {
+			"config":  "a: b",
+			"dry_run": true,
+		},
+		"talos_rollback": {},
+		"talos_upgrade": {
+			"image": "installer:v2",
+		},
 	} {
 		args["nodes"] = []string{"a"}
 		args["cluster"] = "dev"

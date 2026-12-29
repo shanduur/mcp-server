@@ -36,7 +36,7 @@ func talosRead(b backends) tools.Tool[talosReadInput] {
 				OpenWorldHint:   new(false),
 			},
 			InputSchema: tools.InputSchema[talosReadInput](func(props map[string]*jsonschema.Schema) {
-				targetSchema(props)
+				b.targetSchema(props)
 				bounds(props["max_bytes"], 64<<10, 1, 1<<20)
 			}),
 		},

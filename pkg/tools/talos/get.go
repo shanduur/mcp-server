@@ -31,7 +31,7 @@ func talosGet(b backends) tools.Tool[talosGetInput] {
 				OpenWorldHint:   new(false),
 			},
 			InputSchema: tools.InputSchema[talosGetInput](func(props map[string]*jsonschema.Schema) {
-				targetSchema(props)
+				b.targetSchema(props)
 				props["type"].Description = "resource type or alias as accepted by talosctl get, e.g. members, service, machineconfig"
 				props["selector"].Description = "label selector for list, e.g. key=value"
 			}),

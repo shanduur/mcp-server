@@ -4,8 +4,8 @@
 
 //go:build integration
 
-// Package integration_test runs the siderolabs-mcp-server binary over stdio against a throwaway
-// Omni with real Talos machines, see hack/test/e2e-qemu.sh.
+// Package integration_test runs the siderolabs-mcp-server binary over stdio against real Talos machines,
+// with or without a throwaway Omni, see hack/test/e2e-qemu.sh.
 package integration_test
 
 import (
@@ -237,6 +237,18 @@ func eventually(t *testing.T, timeout time.Duration, fn func() error) {
 	}
 }
 
+func withOmni() bool {
+	return os.Getenv("OMNI_ENDPOINT") != ""
+}
+
+func requireOmni(t *testing.T) {
+	t.Helper()
+
+	if !withOmni() {
+		t.Skip("requires Omni")
+	}
+}
+
 func TestE2E(t *testing.T) {
 	talosVersion := os.Getenv("E2E_TALOS_VERSION")
 
@@ -272,7 +284,13 @@ func TestE2E(t *testing.T) {
 
 	var machines []string
 
+	if !withOmni() {
+		machines = []string{os.Getenv("E2E_NODE")}
+	}
+
 	t.Run("machines", func(t *testing.T) {
+		requireOmni(t)
+
 		eventually(t, 10*time.Minute, func() error {
 			machines = nil
 
@@ -299,9 +317,15 @@ func TestE2E(t *testing.T) {
 		t.FailNow()
 	}
 
-	tmpl := s.clusterTemplate(t, talosVersion, machines[0])
+	var tmpl string
+
+	if withOmni() {
+		tmpl = s.clusterTemplate(t, talosVersion, machines[0])
+	}
 
 	t.Run("template-dry-run", func(t *testing.T) {
+		requireOmni(t)
+
 		out := s.mustCall(t, "omni_template_sync", map[string]any{"template": tmpl, "dry_run": true})
 		if !strings.Contains(out, clusterName) {
 			t.Fatalf("dry run did not report the cluster: %s", out)
@@ -313,6 +337,8 @@ func TestE2E(t *testing.T) {
 	})
 
 	t.Run("template-sync", func(t *testing.T) {
+		requireOmni(t)
+
 		s.mustCall(t, "omni_template_sync", map[string]any{"template": tmpl, "dry_run": false})
 
 		eventually(t, readyTimeout, func() error {
@@ -333,24 +359,49 @@ func TestE2E(t *testing.T) {
 		t.FailNow()
 	}
 
-	var talosconfig string
+	talosconfig, configDir := os.Getenv("E2E_TALOSCONFIG"), t.TempDir()
 
 	t.Run("configs", func(t *testing.T) {
-		talosconfig = s.mustCall(t, "omni_talosconfig", map[string]any{"cluster": clusterName})
-		if !strings.Contains(talosconfig, "contexts:") {
-			t.Fatalf("unexpected talosconfig: %s", talosconfig)
+		requireOmni(t)
+
+		config := s.mustCall(t, "omni_talosconfig", map[string]any{"cluster": clusterName})
+		if !strings.Contains(config, "contexts:") {
+			t.Fatalf("unexpected talosconfig: %s", config)
 		}
 
 		kubeconfig := s.mustCall(t, "omni_kubeconfig", map[string]any{"cluster": clusterName, "ttl": "10m"})
 		if !strings.Contains(kubeconfig, "clusters:") || !strings.Contains(kubeconfig, "token:") {
 			t.Fatalf("unexpected kubeconfig: %s", kubeconfig)
 		}
+
+		talosconfig = filepath.Join(configDir, "talosconfig")
+		if err := os.WriteFile(talosconfig, []byte(config), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	})
 
 	target := map[string]any{"cluster": clusterName, "nodes": machines[:1]}
 
+	health := `\nhealthy\n$`
+
+	// Omni does not grant the os:admin role, its talosconfig goes through it as well
+	if withOmni() {
+		health = `\nstopped: the checks require the os:admin role`
+	}
+
 	t.Run("talos-via-omni", func(t *testing.T) {
-		testTalosTools(t, s, target, talosVersion)
+		requireOmni(t)
+
+		testTalosTools(t, s, target, talosVersion, health)
+	})
+
+	t.Run("talos-contexts", func(t *testing.T) {
+		second := os.Getenv("E2E_SECOND_CONTEXT")
+		if second == "" {
+			t.Skip("requires a second Talos cluster")
+		}
+
+		testContexts(t, talosconfig, second, machines[0], os.Getenv("E2E_SECOND_NODE"), talosVersion)
 	})
 
 	t.Run("talos-direct", func(t *testing.T) {
@@ -358,14 +409,9 @@ func TestE2E(t *testing.T) {
 			t.Skip("no talosconfig")
 		}
 
-		path := filepath.Join(t.TempDir(), "talosconfig")
-		if err := os.WriteFile(path, []byte(talosconfig), 0o600); err != nil {
-			t.Fatal(err)
-		}
-
-		// the Omni-issued talosconfig authenticates with OMNI_SERVICE_ACCOUNT_KEY from the environment;
+		// an Omni-issued talosconfig authenticates with OMNI_SERVICE_ACCOUNT_KEY from the environment;
 		// the policy only allows direct Talos access
-		direct := startServer(t, []string{"TALOSCONFIG=" + path}, policyArgs(t, `
+		direct := startServer(t, []string{"TALOSCONFIG=" + talosconfig}, policyArgs(t, `
 rules:
   - tools: ["talos_*"]
     when: "!has(args.cluster)"
@@ -380,7 +426,15 @@ rules:
 			t.Fatalf("unexpected tools: %v", tools)
 		}
 
-		testTalosTools(t, direct, map[string]any{"nodes": machines[:1]}, talosVersion)
+		node := map[string]any{"nodes": machines[:1]}
+
+		testTalosTools(t, direct, node, talosVersion, health)
+
+		if !withOmni() {
+			testLifecycle(t, direct, node, talosVersion)
+
+			return
+		}
 
 		// this talosconfig goes through Omni, which manages these operations itself and does not grant os:admin for them
 		for _, tc := range []struct {
@@ -424,7 +478,9 @@ rules:
 
 		for tool, args := range map[string]map[string]any{
 			"talos_version": target,
-			"omni_get":      {"type": "cluster"},
+			"omni_get": {
+				"type": "cluster",
+			},
 		} {
 			if _, err := direct.call(t.Context(), tool, args); err == nil || !strings.Contains(err.Error(), "denied by policy") {
 				t.Fatalf("%s: expected policy denial, got %v", tool, err)
@@ -433,6 +489,8 @@ rules:
 	})
 
 	t.Run("serve", func(t *testing.T) {
+		requireOmni(t)
+
 		s, endpoint := startHTTPServer(t, "e2e-token")
 
 		resp, err := http.Post(endpoint, "application/json", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)) //nolint:noctx
@@ -457,6 +515,8 @@ rules:
 	})
 
 	t.Run("default-policy", func(t *testing.T) {
+		requireOmni(t)
+
 		def := startServer(t, nil)
 
 		visible := def.tools(t)
@@ -475,8 +535,13 @@ rules:
 		def.mustCall(t, "omni_template_sync", map[string]any{"template": tmpl, "dry_run": true})
 
 		for tool, args := range map[string]map[string]any{
-			"omni_template_sync": {"template": tmpl, "dry_run": false},
-			"omni_kubeconfig":    {"cluster": clusterName},
+			"omni_template_sync": {
+				"template": tmpl,
+				"dry_run":  false,
+			},
+			"omni_kubeconfig": {
+				"cluster": clusterName,
+			},
 		} {
 			if _, err := def.call(t.Context(), tool, args); err == nil || !strings.Contains(err.Error(), "denied by policy") {
 				t.Fatalf("%s: expected policy denial, got %v", tool, err)
@@ -484,14 +549,74 @@ rules:
 		}
 	})
 
-	// last, as it takes down the only control plane node
+	// last, as it takes down the only control plane node; without Omni, testLifecycle covers it
 	t.Run("reboot", func(t *testing.T) {
-		testReboot(t, s, target)
+		requireOmni(t)
+
+		testReboot(t, s, target, "talos_reboot", `"actorId":"`)
 	})
 }
 
-// testReboot reboots the target node and waits for it to come back with another boot ID.
-func testReboot(t *testing.T, s *server, target map[string]any) {
+// testContexts lets the agent choose between two talosconfig contexts, the second one being read-only by policy.
+func testContexts(t *testing.T, talosconfig, second, firstNode, secondNode, talosVersion string) {
+	const reason = "this context is read-only"
+
+	args := policyArgs(t, fmt.Sprintf(`
+rules:
+  - tools: ["talos_*"]
+    when: has(args.context) && args.context == %q
+    action: allow
+  - tools: [talos_version]
+    action: allow
+  - tools: ["talos_*"]
+    action: deny
+    reason: %s
+`, clusterName, reason))
+
+	s := startServer(t, []string{"TALOSCONFIG=" + talosconfig}, append(args, "--talos-context", clusterName, "--talos-context", second)...)
+
+	first := map[string]any{"context": clusterName, "nodes": []string{firstNode}}
+	other := map[string]any{"context": second, "nodes": []string{secondNode}}
+
+	// the clusters have different CAs, so only the right context gets an answer
+	for _, target := range []map[string]any{first, other} {
+		// nothing has waited for the second cluster yet
+		eventually(t, 10*time.Minute, func() error {
+			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+			defer cancel()
+
+			out, err := s.call(ctx, "talos_version", target)
+			if err != nil {
+				return err
+			}
+
+			if !strings.Contains(out, talosVersion) {
+				return fmt.Errorf("unexpected talos_version output for %v: %s", target, out)
+			}
+
+			return nil
+		})
+	}
+
+	restart := map[string]any{"service": "kubelet", "action": "restart"}
+	maps.Copy(first, restart)
+	maps.Copy(other, restart)
+
+	if out := s.mustCall(t, "talos_service_control", first); !strings.Contains(out, "restarted") {
+		t.Fatalf("unexpected talos_service_control output: %s", out)
+	}
+
+	if _, err := s.call(t.Context(), "talos_service_control", other); err == nil || !strings.Contains(err.Error(), reason) {
+		t.Fatalf("expected policy denial, got %v", err)
+	}
+
+	if _, err := s.call(t.Context(), "talos_version", map[string]any{"nodes": []string{firstNode}}); err == nil || !strings.Contains(err.Error(), "context must be one of") {
+		t.Fatalf("expected an error without a context, got %v", err)
+	}
+}
+
+// testReboot calls a tool which reboots the target node and waits for the node to come back with another boot ID.
+func testReboot(t *testing.T, s *server, target map[string]any, tool, want string) {
 	bootID := func() (string, error) {
 		// requests to a node which is going down may hang
 		ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
@@ -518,8 +643,8 @@ func testReboot(t *testing.T, s *server, target map[string]any) {
 		t.Fatal(err)
 	}
 
-	if out := s.mustCall(t, "talos_reboot", target); !strings.Contains(out, `"actorId":"`) {
-		t.Fatalf("unexpected talos_reboot output: %s", out)
+	if out := s.mustCall(t, tool, target); !strings.Contains(out, want) {
+		t.Fatalf("unexpected %s output: %s", tool, out)
 	}
 
 	eventually(t, 10*time.Minute, func() error {
@@ -536,7 +661,8 @@ func testReboot(t *testing.T, s *server, target map[string]any) {
 	})
 }
 
-func testTalosTools(t *testing.T, s *server, target map[string]any, talosVersion string) {
+// testTalosTools calls the tools which work with and without Omni; health is the expected output of talos_health.
+func testTalosTools(t *testing.T, s *server, target map[string]any, talosVersion, health string) {
 	with := func(extra map[string]any) map[string]any {
 		args := maps.Clone(target)
 		maps.Copy(args, extra)
@@ -693,10 +819,9 @@ func testTalosTools(t *testing.T, s *server, target map[string]any, talosVersion
 			},
 			want: `\nno packets captured\n$`,
 		},
-		// both routes go through Omni, which does not grant the os:admin role
 		{
 			tool: "talos_health",
-			want: `\nstopped: the checks require the os:admin role`,
+			want: health,
 		},
 		{
 			tool: "talos_etcd_defrag",

@@ -34,7 +34,7 @@ func talosReboot(b backends) tools.Tool[talosRebootInput] {
 				OpenWorldHint:   new(false),
 			},
 			InputSchema: tools.InputSchema[talosRebootInput](func(props map[string]*jsonschema.Schema) {
-				targetSchema(props)
+				b.targetSchema(props)
 				singleNode(props)
 				enum(props["mode"], "default", "powercycle", "force")
 			}),

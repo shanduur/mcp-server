@@ -33,7 +33,7 @@ func talosEtcd(b backends) tools.Tool[talosEtcdInput] {
 				OpenWorldHint:   new(false),
 			},
 			InputSchema: tools.InputSchema[talosEtcdInput](func(props map[string]*jsonschema.Schema) {
-				targetSchema(props)
+				b.targetSchema(props)
 				enum(props["query"], "status", "members", "alarms")
 			}),
 		},

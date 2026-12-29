@@ -38,7 +38,7 @@ func talosNetstat(b backends) tools.Tool[talosNetstatInput] {
 				OpenWorldHint:   new(false),
 			},
 			InputSchema: tools.InputSchema[talosNetstatInput](func(props map[string]*jsonschema.Schema) {
-				targetSchema(props)
+				b.targetSchema(props)
 				enum(props["filter"], "all", "connected", "listening")
 			}),
 		},

@@ -50,7 +50,7 @@ func talosPcap(b backends) tools.Tool[talosPcapInput] {
 				OpenWorldHint:   new(false),
 			},
 			InputSchema: tools.InputSchema[talosPcapInput](func(props map[string]*jsonschema.Schema) {
-				targetSchema(props)
+				b.targetSchema(props)
 				bounds(props["duration_seconds"], 5, 1, 60)
 				bounds(props["max_packets"], 100, 1, 1000)
 			}),

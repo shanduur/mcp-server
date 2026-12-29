@@ -43,7 +43,7 @@ func talosEvents(b backends) tools.Tool[talosEventsInput] {
 				OpenWorldHint:   new(false),
 			},
 			InputSchema: tools.InputSchema[talosEventsInput](func(props map[string]*jsonschema.Schema) {
-				targetSchema(props)
+				b.targetSchema(props)
 				bounds(props["tail_events"], 50, 1, 1000)
 			}),
 		},

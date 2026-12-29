@@ -42,7 +42,9 @@ type Rule struct {
 	prg cel.Program
 
 	// When is a CEL expression over `tool` (string) and `args` (map); empty always matches.
-	When   string   `yaml:"when"`
+	When string `yaml:"when"`
+	// Reason tells the caller why a deny rule denied the call.
+	Reason string   `yaml:"reason"`
 	Action Action   `yaml:"action"`
 	Tools  []string `yaml:"tools"`
 }
@@ -90,6 +92,10 @@ func Parse(data []byte) (*Policy, error) {
 
 		if r.Action != Allow && r.Action != Deny {
 			return nil, fmt.Errorf("rule %d: action must be %q or %q", i, Allow, Deny)
+		}
+
+		if r.Reason != "" && r.Action != Deny {
+			return nil, fmt.Errorf("rule %d: only %q rules have a reason", i, Deny)
 		}
 
 		if len(r.Tools) == 0 {
@@ -152,6 +158,10 @@ func (p *Policy) Allowed(tool string, args map[string]any) (bool, string) {
 			case err != nil, out.Value() != true:
 				continue
 			}
+		}
+
+		if r.Reason != "" {
+			return false, fmt.Sprintf("rule %d: %s", i, r.Reason)
 		}
 
 		return r.Action == Allow, fmt.Sprintf("rule %d", i)

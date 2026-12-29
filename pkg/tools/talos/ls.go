@@ -36,7 +36,7 @@ func talosLs(b backends) tools.Tool[talosLsInput] {
 				OpenWorldHint:   new(false),
 			},
 			InputSchema: tools.InputSchema[talosLsInput](func(props map[string]*jsonschema.Schema) {
-				targetSchema(props)
+				b.targetSchema(props)
 				bounds(props["depth"], 1, 1, 10)
 			}),
 		},

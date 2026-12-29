@@ -10,7 +10,7 @@ require (
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/siderolabs/image-factory v1.9.0
 	github.com/siderolabs/omni/client v1.15.2
-	github.com/siderolabs/talos/pkg/machinery v1.15.0-rc.0
+	github.com/siderolabs/talos/pkg/machinery v1.15.0
 	github.com/urfave/cli/v3 v3.17.1
 	go.yaml.in/yaml/v4 v4.0.0
 	google.golang.org/grpc v1.85.0

@@ -33,7 +33,7 @@ func talosLogs(b backends) tools.Tool[talosLogsInput] {
 				OpenWorldHint:   new(false),
 			},
 			InputSchema: tools.InputSchema[talosLogsInput](func(props map[string]*jsonschema.Schema) {
-				targetSchema(props)
+				b.targetSchema(props)
 				tailLines(props)
 				containerNamespaces(props)
 			}),

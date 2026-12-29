@@ -35,7 +35,7 @@ func Execute() error {
 		Version: version.Tag,
 		Flags: []cli.Flag{
 			&cli.StringFlag{Name: "policy", Usage: "policy file restricting tool calls (default: built-in read-only policy)"},
-			&cli.StringFlag{Name: "talos-context", Usage: "talosconfig context for direct Talos access (default: current context)"},
+			&cli.StringSliceFlag{Name: "talos-context", Usage: "talosconfig context for direct Talos access; repeat to let the agent choose (default: current context)"},
 			&cli.StringFlag{Name: "image-factory-url", Value: "https://factory.talos.dev", Usage: "Image Factory base URL"},
 		},
 		Action: func(ctx context.Context, cmd *cli.Command) error {
@@ -71,11 +71,15 @@ func run(ctx context.Context, cmd *cli.Command, serve func(*mcp.Server) error) e
 		omni.Register(server, routes.Omni)
 	}
 
-	if routes.Direct = talos.NewClient(ctx, cmd.String("talos-context")); routes.Direct != nil {
-		defer routes.Direct.Close() //nolint:errcheck
+	if routes.Direct, err = talos.NewClients(ctx, cmd.StringSlice("talos-context")); err != nil {
+		return err
 	}
 
-	if routes.Omni != nil || routes.Direct != nil {
+	for _, c := range routes.Direct {
+		defer c.Close() //nolint:errcheck
+	}
+
+	if routes.Omni != nil || len(routes.Direct) > 0 {
 		talos.Register(server, routes)
 	}
 

@@ -32,7 +32,7 @@ func talosContainers(b backends) tools.Tool[talosContainersInput] {
 				OpenWorldHint:   new(false),
 			},
 			InputSchema: tools.InputSchema[talosContainersInput](func(props map[string]*jsonschema.Schema) {
-				targetSchema(props)
+				b.targetSchema(props)
 				containerNamespaces(props)
 			}),
 		},

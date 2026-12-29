@@ -37,7 +37,7 @@ func talosStats(b backends) tools.Tool[talosStatsInput] {
 				OpenWorldHint:   new(false),
 			},
 			InputSchema: tools.InputSchema[talosStatsInput](func(props map[string]*jsonschema.Schema) {
-				targetSchema(props)
+				b.targetSchema(props)
 				containerNamespaces(props)
 			}),
 		},
