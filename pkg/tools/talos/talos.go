@@ -234,6 +234,9 @@ func Register(server *mcp.Server, routes Backends) {
 	tools.Add(server, talosEtcdDefrag(b))
 	tools.Add(server, talosEtcdAlarmDisarm(b))
 	tools.Add(server, talosImagePull(b))
+	tools.Add(server, talosApplyConfig(b))
+	tools.Add(server, talosUpgrade(b))
+	tools.Add(server, talosRollback(b))
 }
 
 // readStream drains a Talos data stream into a string.
@@ -313,4 +316,13 @@ func readEntries[T any](recv func() (T, error), render func(T) string) (string, 
 
 		sb.WriteString(render(msg))
 	}
+}
+
+// directTarget is the target of tools which Omni does not proxy, as it manages these operations itself.
+type directTarget struct {
+	Nodes []string `json:"nodes" jsonschema:"target nodes: IPs or hostnames"`
+}
+
+func (t directTarget) target() talosTarget {
+	return talosTarget{Nodes: t.Nodes}
 }

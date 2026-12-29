@@ -44,6 +44,9 @@ What an agent may actually call is decided by the [policy](#policy).
 | `talos_etcd_defrag` | Defragment the etcd database of a node (like `talosctl etcd defrag`) |
 | `talos_etcd_alarm_disarm` | Disarm etcd alarms (like `talosctl etcd alarm disarm`) |
 | `talos_image_pull` | Pull an image to the node (like `talosctl image pull`) |
+| `talos_apply_config` | Apply a machine configuration, with dry-run; not through Omni (like `talosctl apply-config`) |
+| `talos_upgrade` | Install a Talos version, without the reboot; not through Omni (like `talosctl upgrade --no-reboot`) |
+| `talos_rollback` | Boot the previously installed Talos version; not through Omni (like `talosctl rollback`) |
 | `factory_info` | Image Factory edition (standard or enterprise) and version |
 | `factory_versions` | Talos versions available in Image Factory |
 | `factory_extensions` | System extensions and overlays for a Talos version |

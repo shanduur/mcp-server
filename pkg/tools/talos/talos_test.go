@@ -126,6 +126,7 @@ func TestUnreachableNode(t *testing.T) {
 		{tool: "talos_pcap", args: map[string]any{"nodes": nodes, "interface": "eth0"}},
 		{tool: "talos_service_control", args: map[string]any{"nodes": nodes, "service": "kubelet", "action": "restart"}},
 		{tool: "talos_image_pull", args: map[string]any{"nodes": nodes, "image": "pause:3"}},
+		{tool: "talos_apply_config", args: map[string]any{"nodes": nodes, "config": "a: b", "dry_run": true}},
 	} {
 		t.Run(tc.tool, func(t *testing.T) {
 			out, isErr := call(t, cs, tc.tool, tc.args)
@@ -188,6 +189,7 @@ func fakeNode(t *testing.T) *talosclient.Client {
 	cluster.RegisterClusterServiceServer(server, fakeCluster{})
 	machine.RegisterImageServiceServer(server, fakeImages{})
 	machine.RegisterStorageServiceServer(server, fakeStorage{})
+	machine.RegisterLifecycleServiceServer(server, fakeLifecycle{})
 
 	ts := httptest.NewUnstartedServer(server)
 	ts.EnableHTTP2 = true
@@ -290,6 +292,18 @@ error: `},
 		{tool: "talos_image_pull", args: map[string]any{"image": "pause:3", "namespace": "system"}, want: `pulled NS_SYSTEM/pause:3
 `},
 		{tool: "talos_image_pull", args: map[string]any{"image": "missing"}, want: `error: the pull ended without an image name`},
+		{tool: "talos_apply_config", args: map[string]any{"config": "a: b", "dry_run": true}, want: `warning: careful
+a: b AUTO true 1m0s
+`},
+		{tool: "talos_apply_config", args: map[string]any{"config": "a: b", "dry_run": false, "mode": "no-reboot"}, want: `a: b NO_REBOOT false`},
+		{tool: "talos_apply_config", args: map[string]any{"config": "a: b", "dry_run": false, "mode": "try", "try_timeout_seconds": 5}, want: `a: b TRY false 5s`},
+		{tool: "talos_upgrade", args: map[string]any{"image": "installer:v2"}, want: `installing NS_SYSTEM/installer:v2
+installed, reboot`},
+		{tool: "talos_upgrade", args: map[string]any{"image": "broken"}, want: `installing NS_SYSTEM/broken
+error: the installer failed with exit code 3
+`},
+		{tool: "talos_rollback", args: map[string]any{}, want: `rolled back, rebooting
+`},
 	} {
 		t.Run(tc.tool+"/"+tc.want, func(t *testing.T) {
 			t.Parallel()
@@ -368,6 +382,8 @@ func TestSingleNode(t *testing.T) {
 
 	for _, tool := range []string{
 		"talos_health",
+		"talos_rollback",
+		"talos_upgrade",
 		"talos_etcd_alarm_disarm",
 		"talos_etcd_defrag",
 		"talos_reboot",
@@ -565,4 +581,58 @@ func (fakeImages) Pull(req *machine.ImageServicePullRequest, stream grpc.ServerS
 	return stream.Send(&machine.ImageServicePullResponse{
 		Response: &machine.ImageServicePullResponse_Name{Name: req.GetContainerd().GetNamespace().String() + "/" + req.GetImageRef()},
 	})
+}
+
+func (fakeMachine) ApplyConfiguration(_ context.Context, req *machine.ApplyConfigurationRequest) (*machine.ApplyConfigurationResponse, error) {
+	return &machine.ApplyConfigurationResponse{Messages: []*machine.ApplyConfiguration{{
+		Warnings:    []string{"careful"},
+		ModeDetails: fmt.Sprintf("%s %s %v %s", req.GetData(), req.GetMode(), req.GetDryRun(), req.GetTryModeTimeout().AsDuration()),
+	}}}, nil
+}
+
+// TestDirectOnly checks that tools which Omni does not proxy reject a cluster.
+func TestDirectOnly(t *testing.T) {
+	cs := connect(t, talos.Backends{Direct: fakeNode(t)})
+
+	for tool, args := range map[string]map[string]any{
+		"talos_apply_config": {"config": "a: b", "dry_run": true},
+		"talos_rollback":     {},
+		"talos_upgrade":      {"image": "installer:v2"},
+	} {
+		args["nodes"] = []string{"a"}
+		args["cluster"] = "dev"
+
+		if out, isErr := call(t, cs, tool, args); !isErr || !strings.Contains(out, "cluster") {
+			t.Errorf("%s accepted a cluster: %q", tool, out)
+		}
+	}
+}
+
+type fakeLifecycle struct {
+	machine.UnimplementedLifecycleServiceServer
+}
+
+// Upgrade fails for the image "broken".
+func (fakeLifecycle) Upgrade(req *machine.LifecycleServiceUpgradeRequest, stream grpc.ServerStreamingServer[machine.LifecycleServiceUpgradeResponse]) error {
+	image := req.GetSource().GetImageName()
+
+	var exitCode int32
+
+	if strings.HasSuffix(image, "broken") {
+		exitCode = 3
+	}
+
+	if err := stream.Send(&machine.LifecycleServiceUpgradeResponse{Progress: &machine.LifecycleServiceInstallProgress{
+		Response: &machine.LifecycleServiceInstallProgress_Message{Message: "installing " + image},
+	}}); err != nil {
+		return err
+	}
+
+	return stream.Send(&machine.LifecycleServiceUpgradeResponse{Progress: &machine.LifecycleServiceInstallProgress{
+		Response: &machine.LifecycleServiceInstallProgress_ExitCode{ExitCode: exitCode},
+	}})
+}
+
+func (fakeMachine) Rollback(context.Context, *machine.RollbackRequest) (*machine.RollbackResponse, error) {
+	return &machine.RollbackResponse{Messages: []*machine.Rollback{{}}}, nil
 }

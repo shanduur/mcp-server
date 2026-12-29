@@ -373,14 +373,54 @@ rules:
 `)...)
 
 		if tools := direct.tools(t); !slices.Equal(tools, []string{
-			"talos_containers", "talos_dmesg", "talos_du", "talos_etcd", "talos_etcd_alarm_disarm", "talos_etcd_defrag", "talos_events", "talos_get",
+			"talos_apply_config", "talos_containers", "talos_dmesg", "talos_du", "talos_etcd", "talos_etcd_alarm_disarm", "talos_etcd_defrag", "talos_events", "talos_get",
 			"talos_health", "talos_image_pull", "talos_images", "talos_logs", "talos_ls", "talos_netstat", "talos_pcap", "talos_processes", "talos_read",
-			"talos_reboot", "talos_service_control", "talos_services", "talos_statfs", "talos_stats", "talos_version",
+			"talos_reboot", "talos_rollback", "talos_service_control", "talos_services", "talos_statfs", "talos_stats", "talos_upgrade", "talos_version",
 		}) {
 			t.Fatalf("unexpected tools: %v", tools)
 		}
 
 		testTalosTools(t, direct, map[string]any{"nodes": machines[:1]}, talosVersion)
+
+		// this talosconfig goes through Omni, which manages these operations itself and does not grant os:admin for them
+		for _, tc := range []struct {
+			args map[string]any
+			tool string
+		}{
+			{
+				tool: "talos_apply_config",
+				args: map[string]any{
+					"nodes":   machines[:1],
+					"config":  "machine: {}",
+					"dry_run": true,
+				},
+			},
+			{
+				tool: "talos_rollback",
+				args: map[string]any{
+					"nodes": machines[:1],
+				},
+			},
+			// not an installer, so that nothing is installed if the call gets through
+			{
+				tool: "talos_upgrade",
+				args: map[string]any{
+					"nodes": machines[:1],
+					"image": "registry.k8s.io/pause:3.10",
+				},
+			},
+		} {
+			t.Run(tc.tool, func(t *testing.T) {
+				out, err := direct.call(t.Context(), tc.tool, tc.args)
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				if !strings.Contains(out, "\nerror: rpc error: code = PermissionDenied") {
+					t.Fatalf("%s was not denied: %s", tc.tool, out)
+				}
+			})
+		}
 
 		for tool, args := range map[string]map[string]any{
 			"talos_version": target,
@@ -424,6 +464,7 @@ rules:
 		for _, tool := range []string{
 			"omni_kubeconfig", "talos_pcap",
 			"talos_etcd_alarm_disarm", "talos_etcd_defrag", "talos_image_pull", "talos_reboot", "talos_service_control",
+			"talos_apply_config", "talos_rollback", "talos_upgrade",
 		} {
 			if slices.Contains(visible, tool) {
 				t.Fatalf("%s must be hidden by the default policy", tool)
