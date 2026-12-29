@@ -9,5 +9,12 @@ rules:
   - tools: [omni_template_sync]
     when: has(args.dry_run) && args.dry_run == true
     action: allow
-  - tools: [omni_get, omni_talosconfig, "talos_*", "factory_*"]
+  - tools: [omni_get, omni_talosconfig, "factory_*"]
     action: allow
+  # listed by name, so that tools which change nodes or expose secrets are not allowed by accident
+  - action: allow
+    tools:
+      - talos_get
+      - talos_logs
+      - talos_dmesg
+      - talos_version

@@ -14,6 +14,7 @@ import (
 	"io"
 	"log"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -25,6 +26,7 @@ import (
 	clientconfig "github.com/siderolabs/talos/pkg/machinery/client/config"
 	"github.com/siderolabs/talos/pkg/machinery/constants"
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/siderolabs/mcp-server/pkg/tools"
 )
@@ -128,22 +130,6 @@ type talosTarget struct {
 	Nodes   []string `json:"nodes" jsonschema:"target nodes: IPs/hostnames, or Omni machine IDs/node names when routed through Omni"`
 }
 
-type talosGetInput struct {
-	tools.ResourceQuery
-	talosTarget
-}
-
-type talosLogsInput struct {
-	Service string `json:"service" jsonschema:"service ID, e.g. kubelet, etcd, apid, machined"`
-	talosTarget
-	TailLines int `json:"tail_lines,omitempty" jsonschema:"number of lines from the end"`
-}
-
-type talosDmesgInput struct {
-	talosTarget
-	TailLines int `json:"tail_lines,omitempty" jsonschema:"number of lines from the end"`
-}
-
 const maxTailLines = 10000
 
 // tailLines bounds tail_lines to a meaningful range; the default is applied by the SDK.
@@ -182,15 +168,49 @@ func (b backends) eachNode(
 	var sb strings.Builder
 
 	for _, node := range t.Nodes {
-		out, err := fn(talosclient.WithNode(ctx, node), c)
-		if err != nil {
-			out = "error: " + err.Error() + "\n"
-		}
-
-		fmt.Fprintf(&sb, "--- node %s ---\n%s", node, out)
+		fmt.Fprintf(&sb, "--- node %s ---\n%s", node, onNode(ctx, c, node, fn))
 	}
 
 	return tools.Text(sb.String()), nil, nil
+}
+
+// onNode runs fn against a node; an error follows the output produced before it.
+func onNode(ctx context.Context, c *talosclient.Client, node string, fn func(ctx context.Context, c *talosclient.Client) (string, error)) string {
+	// ends the streams fn has not read to the end
+	ctx, cancel := context.WithCancel(talosclient.WithNode(ctx, node))
+	defer cancel()
+
+	out, err := fn(ctx, c)
+	if err == nil {
+		return out
+	}
+
+	if out != "" && !strings.HasSuffix(out, "\n") {
+		out += "\n"
+	}
+
+	return out + "error: " + err.Error() + "\n"
+}
+
+// readOnly annotates tools which do not change nodes.
+func readOnly() *mcp.ToolAnnotations {
+	return &mcp.ToolAnnotations{
+		ReadOnlyHint:    true,
+		DestructiveHint: new(false),
+		IdempotentHint:  true,
+		OpenWorldHint:   new(false),
+	}
+}
+
+// jsonLine renders the result of a unary Talos API call as a line of JSON.
+func jsonLine(resp proto.Message, err error) (string, error) {
+	if err != nil {
+		return "", err
+	}
+
+	out, err := protojson.Marshal(resp)
+
+	return string(out) + "\n", err
 }
 
 // Register adds the Talos tools to the server.
@@ -206,124 +226,6 @@ func Register(server *mcp.Server, routes Backends) {
 	tools.Add(server, talosLogs(b))
 	tools.Add(server, talosDmesg(b))
 	tools.Add(server, talosVersion(b))
-}
-
-func talosGet(b backends) tools.Tool[talosGetInput] {
-	return tools.Tool[talosGetInput]{
-		Def: &mcp.Tool{
-			Name:        "talos_get",
-			Description: "Get or list Talos COSI resources as YAML on each node, equivalent to `talosctl get`. Use type 'rd' to discover available types.",
-			Annotations: &mcp.ToolAnnotations{
-				ReadOnlyHint:    true,
-				DestructiveHint: new(false),
-				IdempotentHint:  true,
-				OpenWorldHint:   new(false),
-			},
-			InputSchema: tools.InputSchema[talosGetInput](func(props map[string]*jsonschema.Schema) {
-				targetSchema(props)
-				props["type"].Description = "resource type or alias as accepted by talosctl get, e.g. members, service, machineconfig"
-				props["selector"].Description = "label selector for list, e.g. key=value"
-			}),
-		},
-		Handler: func(ctx context.Context, _ *mcp.CallToolRequest, in talosGetInput) (*mcp.CallToolResult, any, error) {
-			return b.eachNode(ctx, in.talosTarget, func(ctx context.Context, c *talosclient.Client) (string, error) {
-				return tools.GetResources(ctx, c.State(), in.ResourceQuery)
-			})
-		},
-	}
-}
-
-func talosLogs(b backends) tools.Tool[talosLogsInput] {
-	return tools.Tool[talosLogsInput]{
-		Def: &mcp.Tool{
-			Name:        "talos_logs",
-			Description: "Get service logs from each node, equivalent to `talosctl logs`.",
-			Annotations: &mcp.ToolAnnotations{
-				ReadOnlyHint:    true,
-				DestructiveHint: new(false),
-				IdempotentHint:  true,
-				OpenWorldHint:   new(false),
-			},
-			InputSchema: tools.InputSchema[talosLogsInput](func(props map[string]*jsonschema.Schema) {
-				targetSchema(props)
-				tailLines(props)
-			}),
-		},
-		Handler: func(ctx context.Context, _ *mcp.CallToolRequest, in talosLogsInput) (*mcp.CallToolResult, any, error) {
-			return b.eachNode(ctx, in.talosTarget, func(ctx context.Context, c *talosclient.Client) (string, error) {
-				stream, err := c.Logs(ctx, constants.SystemContainerdNamespace, common.ContainerDriver_CONTAINERD, in.Service, false, int32(in.TailLines))
-				if err != nil {
-					return "", err
-				}
-
-				return readStream(stream.Recv)
-			})
-		},
-	}
-}
-
-func talosDmesg(b backends) tools.Tool[talosDmesgInput] {
-	return tools.Tool[talosDmesgInput]{
-		Def: &mcp.Tool{
-			Name:        "talos_dmesg",
-			Description: "Get kernel log from each node, equivalent to `talosctl dmesg`.",
-			Annotations: &mcp.ToolAnnotations{
-				ReadOnlyHint:    true,
-				DestructiveHint: new(false),
-				IdempotentHint:  true,
-				OpenWorldHint:   new(false),
-			},
-			InputSchema: tools.InputSchema[talosDmesgInput](func(props map[string]*jsonschema.Schema) {
-				targetSchema(props)
-				tailLines(props)
-			}),
-		},
-		Handler: func(ctx context.Context, _ *mcp.CallToolRequest, in talosDmesgInput) (*mcp.CallToolResult, any, error) {
-			return b.eachNode(ctx, in.talosTarget, func(ctx context.Context, c *talosclient.Client) (string, error) {
-				stream, err := c.Dmesg(ctx, false, false)
-				if err != nil {
-					return "", err
-				}
-
-				out, err := readStream(stream.Recv)
-				if err != nil {
-					return "", err
-				}
-
-				lines := strings.SplitAfter(out, "\n")
-
-				return strings.Join(lines[max(0, len(lines)-in.TailLines):], ""), nil
-			})
-		},
-	}
-}
-
-func talosVersion(b backends) tools.Tool[talosTarget] {
-	return tools.Tool[talosTarget]{
-		Def: &mcp.Tool{
-			Name:        "talos_version",
-			Description: "Get Talos version information from each node, equivalent to `talosctl version`.",
-			Annotations: &mcp.ToolAnnotations{
-				ReadOnlyHint:    true,
-				DestructiveHint: new(false),
-				IdempotentHint:  true,
-				OpenWorldHint:   new(false),
-			},
-			InputSchema: tools.InputSchema[talosTarget](targetSchema),
-		},
-		Handler: func(ctx context.Context, _ *mcp.CallToolRequest, in talosTarget) (*mcp.CallToolResult, any, error) {
-			return b.eachNode(ctx, in, func(ctx context.Context, c *talosclient.Client) (string, error) {
-				resp, err := c.Version(ctx)
-				if err != nil {
-					return "", err
-				}
-
-				out, err := protojson.Marshal(resp)
-
-				return string(out) + "\n", err
-			})
-		},
-	}
 }
 
 // readStream drains a Talos data stream into a string.
@@ -342,4 +244,26 @@ func readStream(recv func() (*common.Data, error)) (string, error) {
 
 		buf.Write(msg.GetBytes())
 	}
+}
+
+// enum restricts an optional property to the values; the first one is the default, applied by the SDK.
+func enum(p *jsonschema.Schema, values ...string) {
+	p.Default = json.RawMessage(strconv.Quote(values[0]))
+
+	for _, v := range values {
+		p.Enum = append(p.Enum, v)
+	}
+}
+
+func containerNamespaces(props map[string]*jsonschema.Schema) {
+	enum(props["namespace"], constants.SystemContainerdNamespace, "cri", constants.TalosContainersContainerdNamespace)
+}
+
+// containerNamespace maps a namespace of containerNamespaces to the containerd namespace and the driver to query it with.
+func containerNamespace(namespace string) (string, common.ContainerDriver) {
+	if namespace == "cri" {
+		return constants.K8sContainerdNamespace, common.ContainerDriver_CRI
+	}
+
+	return namespace, common.ContainerDriver_CONTAINERD
 }

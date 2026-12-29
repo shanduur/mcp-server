@@ -58,6 +58,7 @@ func TestAllowed(t *testing.T) {
 		{name: "default sync dry run false", policy: def, tool: "omni_template_sync", args: map[string]any{"dry_run": false}, visible: true},
 		{name: "default get", policy: def, tool: "omni_get", allowed: true, visible: true},
 		{name: "default talos", policy: def, tool: "talos_dmesg", allowed: true, visible: true},
+		{name: "default talos not listed", policy: def, tool: "talos_reboot"},
 		{name: "default factory", policy: def, tool: "factory_schematic_create", allowed: true, visible: true},
 		{name: "default unknown", policy: def, tool: "something_else"},
 

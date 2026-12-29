@@ -366,7 +366,7 @@ func TestE2E(t *testing.T) {
 		// the policy only allows direct Talos access
 		direct := startServer(t, []string{"TALOSCONFIG=" + path}, policyArgs(t, `
 rules:
-  - tools: ["talos_*"]
+  - tools: [talos_dmesg, talos_get, talos_logs, talos_version]
     when: "!has(args.cluster)"
     action: allow
 `)...)

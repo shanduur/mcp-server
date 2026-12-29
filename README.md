@@ -22,7 +22,7 @@ What an agent may actually call is decided by the [policy](#policy).
 | `omni_kubeconfig` | Service-account kubeconfig for a cluster |
 | `omni_template_sync` | Apply a cluster template, with dry-run (like `omnictl cluster template sync`) |
 | `talos_get` | Get/list Talos COSI resources (like `talosctl get`) |
-| `talos_logs` | Service logs (like `talosctl logs`) |
+| `talos_logs` | Service and container logs (like `talosctl logs`) |
 | `talos_dmesg` | Kernel log (like `talosctl dmesg`) |
 | `talos_version` | Talos version (like `talosctl version`) |
 | `factory_info` | Image Factory edition (standard or enterprise) and version |
@@ -57,7 +57,7 @@ rules:
     when: has(args.dry_run) && args.dry_run
     action: allow
   # Talos only through Omni, and only for these clusters
-  - tools: ["talos_*"]
+  - tools: [talos_get, talos_logs, talos_dmesg, talos_version]
     when: has(args.cluster) && args.cluster in ["dev", "staging"]
     action: allow
   - tools: [omni_get, omni_talosconfig, "factory_*"]
@@ -65,7 +65,12 @@ rules:
 ```
 
 Without `--policy` the built-in [read-only policy](pkg/policy/default.yaml) applies:
-everything except `omni_kubeconfig` (which mints cluster-admin credentials), and `omni_template_sync` only as a dry run.
+it leaves out `omni_kubeconfig` (which mints cluster-admin credentials), allows `omni_template_sync` only as a dry run,
+and lists the allowed Talos tools by name.
+
+> [!WARNING]
+> A `talos_*` glob in a custom policy also allows the tools which change nodes, including ones added in later versions.
+> List the tools by name to keep a policy read-only.
 
 ## Usage
 
