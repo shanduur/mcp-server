@@ -575,6 +575,13 @@ rules:
 
 	s := startServer(t, []string{"TALOSCONFIG=" + talosconfig}, append(args, "--talos-context", clusterName, "--talos-context", second)...)
 
+	instructions := s.session.InitializeResult().Instructions
+	for _, want := range []string{"- " + clusterName + ": endpoints ", "- " + second + ": endpoints "} {
+		if !strings.Contains(instructions, want) {
+			t.Fatalf("%q is not in the instructions: %s", want, instructions)
+		}
+	}
+
 	first := map[string]any{"context": clusterName, "nodes": []string{firstNode}}
 	other := map[string]any{"context": second, "nodes": []string{secondNode}}
 

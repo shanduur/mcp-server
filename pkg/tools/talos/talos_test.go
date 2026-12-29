@@ -14,6 +14,8 @@ import (
 	"maps"
 	"net"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -274,6 +276,79 @@ func TestUnreachableNode(t *testing.T) {
 // single is the direct backend without a choice of contexts.
 func single(c *talosclient.Client) map[string]*talosclient.Client {
 	return map[string]*talosclient.Client{"": c}
+}
+
+func TestInstructions(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "talosconfig")
+	t.Setenv("TALOSCONFIG", path)
+
+	if err := os.WriteFile(path, []byte(`context: prod
+contexts:
+  dev:
+    endpoints: [10.5.0.2]
+  prod:
+    endpoints: [10.6.0.2, 10.6.0.3]
+    nodes: [10.6.0.4]
+  empty: {}
+`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	const (
+		dev  = "- dev: endpoints 10.5.0.2\n"
+		prod = "- prod: endpoints 10.6.0.2, 10.6.0.3; nodes 10.6.0.4\n"
+	)
+
+	for _, tc := range []struct {
+		name     string
+		want     string
+		contexts []string
+		wantErr  bool
+	}{
+		{
+			name: "current",
+			want: "They always use this context of it:\n" + prod,
+		},
+		{
+			name:     "single",
+			contexts: []string{"dev"},
+			want:     "They always use this context of it:\n" + dev,
+		},
+		{
+			name:     "several",
+			contexts: []string{"prod", "dev"},
+			want:     "Choose one of its contexts with `context`:\n" + dev + prod,
+		},
+		{
+			name:     "unusable",
+			contexts: []string{"empty"},
+		},
+		{
+			name:     "one of several unusable",
+			contexts: []string{"dev", "empty"},
+			wantErr:  true,
+		},
+		{
+			name:     "duplicate",
+			contexts: []string{"dev", "dev"},
+			wantErr:  true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			clients, err := talos.NewClients(t.Context(), tc.contexts)
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("unexpected error: %v", err)
+			}
+
+			for _, c := range clients {
+				defer c.Close() //nolint:errcheck
+			}
+
+			if got := talos.Instructions(clients); !strings.HasSuffix(got, tc.want) || (got == "") != (tc.want == "") {
+				t.Errorf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
 }
 
 func TestContexts(t *testing.T) {

@@ -56,10 +56,21 @@ func run(ctx context.Context, cmd *cli.Command, serve func(*mcp.Server) error) e
 		return err
 	}
 
-	server := mcp.NewServer(&mcp.Implementation{Name: name, Version: version.Tag}, nil)
-	server.AddReceivingMiddleware(pol.Middleware)
-
 	var routes talos.Backends
+
+	if routes.Direct, err = talos.NewClients(ctx, cmd.StringSlice("talos-context")); err != nil {
+		return err
+	}
+
+	for _, c := range routes.Direct {
+		defer c.Close() //nolint:errcheck
+	}
+
+	server := mcp.NewServer(
+		&mcp.Implementation{Name: name, Version: version.Tag},
+		&mcp.ServerOptions{Instructions: talos.Instructions(routes.Direct)},
+	)
+	server.AddReceivingMiddleware(pol.Middleware)
 
 	if routes.Omni, err = omni.NewClient(); err != nil {
 		return err
@@ -69,14 +80,6 @@ func run(ctx context.Context, cmd *cli.Command, serve func(*mcp.Server) error) e
 		defer routes.Omni.Close() //nolint:errcheck
 
 		omni.Register(server, routes.Omni)
-	}
-
-	if routes.Direct, err = talos.NewClients(ctx, cmd.StringSlice("talos-context")); err != nil {
-		return err
-	}
-
-	for _, c := range routes.Direct {
-		defer c.Close() //nolint:errcheck
 	}
 
 	if routes.Omni != nil || len(routes.Direct) > 0 {

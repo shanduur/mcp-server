@@ -33,38 +33,42 @@ import (
 	"github.com/siderolabs/mcp-server/pkg/tools"
 )
 
-// NewClients creates Talos clients for contexts of the default talosconfig, see [Backends.Direct].
+// NewClients creates Talos clients for contexts of the default talosconfig, by context name.
 //
 // No names select the current context. It returns no clients when a single context is not usable; with several
 // contexts that is an error, as the remaining ones would be used without the agent choosing them.
 func NewClients(ctx context.Context, contexts []string) (map[string]*talosclient.Client, error) {
-	if len(contexts) <= 1 {
-		opts := []talosclient.OptionFunc{talosclient.WithDefaultConfig()}
-
-		if len(contexts) == 1 {
-			opts = append(opts, talosclient.WithContextName(contexts[0]))
-		}
-
-		c, err := talosclient.New(ctx, opts...)
-		if err != nil {
-			log.Printf("no usable talosconfig (%v), direct Talos access disabled", err)
-
-			return map[string]*talosclient.Client{}, nil //nolint:nilerr
-		}
-
-		return map[string]*talosclient.Client{"": c}, nil
-	}
-
 	clients := map[string]*talosclient.Client{}
 
-	for _, name := range contexts {
-		if name == "" || clients[name] != nil {
-			return nil, fmt.Errorf("empty or duplicate Talos context %q", name)
+	cfg, err := clientconfig.Open("")
+	if err != nil {
+		if len(contexts) > 1 {
+			return nil, fmt.Errorf("failed to read talosconfig: %w", err)
 		}
 
-		c, err := talosclient.New(ctx, talosclient.WithDefaultConfig(), talosclient.WithContextName(name))
+		log.Printf("no usable talosconfig (%v), direct Talos access disabled", err)
+
+		return clients, nil
+	}
+
+	if len(contexts) == 0 {
+		contexts = []string{cfg.Context}
+	}
+
+	for _, name := range contexts {
+		if clients[name] != nil {
+			return nil, fmt.Errorf("duplicate Talos context %q", name)
+		}
+
+		c, err := talosclient.New(ctx, talosclient.WithConfig(cfg), talosclient.WithContextName(name))
 		if err != nil {
-			return nil, fmt.Errorf("Talos context %q: %w", name, err) //nolint:staticcheck
+			if len(contexts) > 1 {
+				return nil, fmt.Errorf("Talos context %q: %w", name, err) //nolint:staticcheck
+			}
+
+			log.Printf("no usable talosconfig (%v), direct Talos access disabled", err)
+
+			return clients, nil
 		}
 
 		clients[name] = c
@@ -73,12 +77,42 @@ func NewClients(ctx context.Context, contexts []string) (map[string]*talosclient
 	return clients, nil
 }
 
+// Instructions tells the agent which clusters and nodes the talosconfig contexts lead to.
+func Instructions(direct map[string]*talosclient.Client) string {
+	if len(direct) == 0 {
+		return ""
+	}
+
+	var sb strings.Builder
+
+	sb.WriteString("Talos tools called without `cluster` use the local talosconfig. ")
+
+	if len(direct) > 1 {
+		sb.WriteString("Choose one of its contexts with `context`:\n")
+	} else {
+		sb.WriteString("They always use this context of it:\n")
+	}
+
+	for _, name := range slices.Sorted(maps.Keys(direct)) {
+		cfg := direct[name].GetConfigContext()
+
+		fmt.Fprintf(&sb, "- %s: endpoints %s", name, strings.Join(cfg.Endpoints, ", "))
+
+		if len(cfg.Nodes) > 0 {
+			fmt.Fprintf(&sb, "; nodes %s", strings.Join(cfg.Nodes, ", "))
+		}
+
+		sb.WriteString("\n")
+	}
+
+	return sb.String()
+}
+
 // Backends holds the available routes to Talos API; nil means disabled.
 type Backends struct {
 	// Omni routes requests through the Omni Talos API proxy.
 	Omni *client.Client
-	// Direct uses the local talosconfig: clients by the context name which calls have to give,
-	// or a single one with an empty name when there is no choice.
+	// Direct uses the local talosconfig: clients by context name. Calls have to give the name if there are several.
 	Direct map[string]*talosclient.Client
 }
 
@@ -121,6 +155,11 @@ func (b backends) client(ctx context.Context, t talosTarget) (*talosclient.Clien
 	if t.Cluster == "" {
 		if len(b.direct) == 0 {
 			return nil, nil, errors.New("direct Talos access is disabled; set cluster to route through Omni")
+		}
+
+		// the tools have no context argument without a choice
+		if len(b.direct) == 1 {
+			t.Context = b.contexts()[0]
 		}
 
 		c, ok := b.direct[t.Context]

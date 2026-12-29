@@ -73,6 +73,10 @@ The Talos tools then have a `context` argument which lists these contexts.
 Direct calls have to set it, there is no default; it cannot be combined with `cluster`.
 Contexts of the talosconfig which are not passed to the server stay unreachable.
 
+The server instructions tell the agent the name, endpoints and nodes of each context it can use, also if there is only one.
+They are sent whatever the policy allows, and never contain credentials.
+Set `nodes` in the talosconfig (`talosctl config node`) to let the agent know nodes other than the endpoints.
+
 ## Policy
 
 `--policy <file>` restricts tool calls.
